@@ -1,0 +1,247 @@
+"""
+Visualization Service
+Provides volume data and orthogonal slices for frontend visualization
+"""
+
+import numpy as np
+import nibabel as nib
+from pathlib import Path
+from typing import Dict, Any, Optional, List
+import base64
+from io import BytesIO
+from PIL import Image
+
+
+async def get_volume_for_visualization(
+    session_id: str, 
+    sessions: dict, 
+    results_dir: Path
+) -> Dict[str, Any]:
+    """
+    Get 3D volume data for Three.js visualization
+    Returns downsampled volume data and dimensions
+    """
+    session = sessions[session_id]
+    mask_path = session.get("mask_path")
+    
+    if not mask_path or not Path(mask_path).exists():
+        raise FileNotFoundError("Segmentation mask not found")
+    
+    # Load mask
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+    
+    # Load original FLAIR for brain visualization
+    if session["type"] == "nifti":
+        flair_nii = nib.load(session["flair_path"])
+        flair = flair_nii.get_fdata()
+    else:
+        flair = np.zeros_like(mask)
+    
+    # Downsample for web visualization (max 64^3 for performance)
+    target_size = 64
+    factors = [max(1, s // target_size) for s in mask.shape]
+    
+    mask_downsampled = mask[::factors[0], ::factors[1], ::factors[2]]
+    flair_downsampled = flair[::factors[0], ::factors[1], ::factors[2]]
+    
+    # Normalize FLAIR for visualization
+    flair_norm = flair_downsampled.copy()
+    if flair_norm.max() > 0:
+        flair_norm = (flair_norm / flair_norm.max() * 255).astype(np.uint8)
+    
+    return {
+        "dimensions": list(mask_downsampled.shape),
+        "original_dimensions": list(mask.shape),
+        "mask_data": mask_downsampled.flatten().tolist(),
+        "brain_data": flair_norm.flatten().tolist(),
+        "classes": {
+            0: "NOT tumor",
+            1: "NECROTIC/CORE", 
+            2: "EDEMA",
+            3: "ENHANCING"
+        }
+    }
+
+
+def array_to_base64_image(arr: np.ndarray, colormap: Optional[Dict[int, tuple]] = None) -> str:
+    """Convert numpy array to base64 encoded PNG image"""
+    if colormap:
+        # Create RGB image from labels
+        rgb = np.zeros((*arr.shape, 3), dtype=np.uint8)
+        for label, color in colormap.items():
+            rgb[arr == label] = color
+        img = Image.fromarray(rgb)
+    else:
+        # Grayscale image
+        arr_norm = arr.copy()
+        if arr_norm.max() > 0:
+            arr_norm = (arr_norm / arr_norm.max() * 255).astype(np.uint8)
+        img = Image.fromarray(arr_norm)
+    
+    buffer = BytesIO()
+    img.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+async def get_orthogonal_slices(
+    session_id: str,
+    sessions: dict,
+    results_dir: Path,
+    slice_indices: Optional[Dict[str, int]] = None
+) -> Dict[str, Any]:
+    """
+    Get orthogonal slices (axial, coronal, sagittal) at specified positions
+    """
+    session = sessions[session_id]
+    mask_path = session.get("mask_path")
+    
+    if not mask_path or not Path(mask_path).exists():
+        raise FileNotFoundError("Segmentation mask not found")
+    
+    # Load volumes
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+    
+    if session["type"] == "nifti":
+        flair_nii = nib.load(session["flair_path"])
+        flair = flair_nii.get_fdata()
+    else:
+        flair = np.zeros_like(mask, dtype=np.float32)
+    
+    # Default to center slices
+    if slice_indices is None:
+        slice_indices = {
+            "axial": mask.shape[2] // 2,
+            "coronal": mask.shape[1] // 2,
+            "sagittal": mask.shape[0] // 2
+        }
+    
+    # Tumor colormap (RGBA)
+    tumor_colormap = {
+        0: (0, 0, 0),         # Background - transparent/black
+        1: (255, 0, 0),       # Necrotic - Red
+        2: (0, 255, 0),       # Edema - Green
+        3: (255, 255, 0)      # Enhancing - Yellow
+    }
+    
+    slices = {}
+    
+    # Axial (z-plane)
+    z = min(slice_indices.get("axial", mask.shape[2]//2), mask.shape[2]-1)
+    slices["axial"] = {
+        "brain": array_to_base64_image(flair[:, :, z]),
+        "mask": array_to_base64_image(mask[:, :, z], tumor_colormap),
+        "index": z,
+        "max_index": mask.shape[2] - 1
+    }
+    
+    # Coronal (y-plane)
+    y = min(slice_indices.get("coronal", mask.shape[1]//2), mask.shape[1]-1)
+    slices["coronal"] = {
+        "brain": array_to_base64_image(flair[:, y, :]),
+        "mask": array_to_base64_image(mask[:, y, :], tumor_colormap),
+        "index": y,
+        "max_index": mask.shape[1] - 1
+    }
+    
+    # Sagittal (x-plane)
+    x = min(slice_indices.get("sagittal", mask.shape[0]//2), mask.shape[0]-1)
+    slices["sagittal"] = {
+        "brain": array_to_base64_image(flair[x, :, :]),
+        "mask": array_to_base64_image(mask[x, :, :], tumor_colormap),
+        "index": x,
+        "max_index": mask.shape[0] - 1
+    }
+    
+    return {
+        "slices": slices,
+        "dimensions": list(mask.shape),
+        "colormap": {
+            "0": {"name": "Background", "color": "#000000"},
+            "1": {"name": "Necrotic/Core", "color": "#FF0000"},
+            "2": {"name": "Edema", "color": "#00FF00"},
+            "3": {"name": "Enhancing", "color": "#FFFF00"}
+        }
+    }
+
+
+async def get_tumor_slices_for_llm(
+    session_id: str,
+    sessions: dict,
+    results_dir: Path
+) -> List[str]:
+    """
+    Extract axial, coronal, and sagittal slices through tumor center for LLM analysis
+    Returns list of base64 encoded images
+    """
+    session = sessions[session_id]
+    mask_path = session.get("mask_path")
+    
+    if not mask_path or not Path(mask_path).exists():
+        raise FileNotFoundError("Segmentation mask not found")
+    
+    # Load volumes
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+    
+    if session["type"] == "nifti":
+        flair_nii = nib.load(session["flair_path"])
+        flair = flair_nii.get_fdata()
+    else:
+        flair = np.zeros_like(mask, dtype=np.float32)
+    
+    # Find tumor center of mass
+    tumor_mask = mask > 0
+    if tumor_mask.sum() > 0:
+        coords = np.array(np.where(tumor_mask))
+        center = coords.mean(axis=1).astype(int)
+    else:
+        center = np.array(mask.shape) // 2
+    
+    # Tumor overlay colormap
+    tumor_colormap = {
+        0: (0, 0, 0),
+        1: (255, 0, 0),
+        2: (0, 255, 0),
+        3: (255, 255, 0)
+    }
+    
+    images = []
+    
+    # Create composite images (brain + tumor overlay)
+    for plane, idx in [("axial", center[2]), ("coronal", center[1]), ("sagittal", center[0])]:
+        if plane == "axial":
+            brain_slice = flair[:, :, idx]
+            mask_slice = mask[:, :, idx]
+        elif plane == "coronal":
+            brain_slice = flair[:, idx, :]
+            mask_slice = mask[:, idx, :]
+        else:
+            brain_slice = flair[idx, :, :]
+            mask_slice = mask[idx, :, :]
+        
+        # Normalize brain
+        brain_norm = brain_slice.copy()
+        if brain_norm.max() > 0:
+            brain_norm = (brain_norm / brain_norm.max() * 255).astype(np.uint8)
+        
+        # Create RGB from grayscale brain
+        brain_rgb = np.stack([brain_norm, brain_norm, brain_norm], axis=-1)
+        
+        # Overlay tumor colors
+        for label, color in tumor_colormap.items():
+            if label > 0:
+                brain_rgb[mask_slice == label] = color
+        
+        # Convert to base64
+        img = Image.fromarray(brain_rgb.astype(np.uint8))
+        buffer = BytesIO()
+        img.save(buffer, format="PNG")
+        images.append({
+            "plane": plane,
+            "image": base64.b64encode(buffer.getvalue()).decode(),
+            "slice_index": int(idx)
+        })
+    
+    return images

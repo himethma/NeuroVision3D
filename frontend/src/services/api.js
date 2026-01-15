@@ -1,0 +1,72 @@
+import axios from 'axios';
+
+const API_BASE = '/api';
+
+const api = axios.create({
+    baseURL: API_BASE,
+    headers: {
+        'Content-Type': 'application/json',
+    },
+});
+
+// Upload endpoints
+export const uploadDicom = async (files) => {
+    const formData = new FormData();
+    files.forEach(file => formData.append('files', file));
+    return api.post('/upload/dicom', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+    });
+};
+
+export const uploadNifti = async (flairFile, t1ceFile) => {
+    const formData = new FormData();
+    formData.append('flair', flairFile);
+    formData.append('t1ce', t1ceFile);
+    return api.post('/upload/nifti', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+    });
+};
+
+// Segmentation endpoints
+export const runSegmentation = async (sessionId) => {
+    return api.post(`/segment/${sessionId}`);
+};
+
+export const getSegmentationStatus = async (sessionId) => {
+    return api.get(`/segment/${sessionId}/status`);
+};
+
+export const getSegmentationResult = async (sessionId) => {
+    return api.get(`/segment/${sessionId}/result`);
+};
+
+// Visualization endpoints
+export const getVolumeData = async (sessionId) => {
+    return api.get(`/visualize/${sessionId}/volume`);
+};
+
+export const getOrthogonalSlices = async (sessionId, sliceIndices = null) => {
+    const params = sliceIndices ? { slice_idx: sliceIndices } : {};
+    return api.get(`/visualize/${sessionId}/slices`, { params });
+};
+
+// Analysis endpoints
+export const runAnalysis = async (sessionId) => {
+    return api.post(`/analyze/${sessionId}`);
+};
+
+export const getAnalysisResult = async (sessionId) => {
+    return api.get(`/analyze/${sessionId}/result`);
+};
+
+// Session management
+export const deleteSession = async (sessionId) => {
+    return api.delete(`/session/${sessionId}`);
+};
+
+// Health check
+export const healthCheck = async () => {
+    return api.get('/health');
+};
+
+export default api;

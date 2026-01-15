@@ -1,0 +1,17 @@
+llm:
+  base_url: "https://api.openai.com/v1"
+  model: "gpt-4o"
+  max_tokens: 2000
+  temperature: 0.3
+  
+segmentation:
+  volume_slices: 128
+  img_size: 128
+  volume_start_at: 22
+  n_channels: 2
+  n_classes: 4
+  segment_classes:
+    0: "NOT tumor"
+    1: "NECROTIC/CORE"
+    2: "EDEMA"
+    3: "ENHANCING"

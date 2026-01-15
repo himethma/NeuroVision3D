@@ -1,0 +1,199 @@
+import { useState, useCallback, useRef, useEffect } from 'react';
+import {
+    uploadNifti,
+    uploadDicom,
+    runSegmentation,
+    getSegmentationStatus,
+    runAnalysis,
+    getAnalysisResult,
+    getOrthogonalSlices,
+} from '../services/api';
+
+export function useSession() {
+    const [sessionId, setSessionId] = useState(null);
+    const [status, setStatus] = useState('idle'); // idle, uploading, processing, segmenting, analyzing, complete, error
+    const [progress, setProgress] = useState(0);
+    const [message, setMessage] = useState('');
+    const [error, setError] = useState(null);
+    const [segmentationStats, setSegmentationStats] = useState(null);
+    const [analysisResult, setAnalysisResult] = useState(null);
+    const [slices, setSlices] = useState(null);
+
+    const pollingRef = useRef(null);
+
+    const reset = useCallback(() => {
+        setSessionId(null);
+        setStatus('idle');
+        setProgress(0);
+        setMessage('');
+        setError(null);
+        setSegmentationStats(null);
+        setAnalysisResult(null);
+        setSlices(null);
+        if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+        }
+    }, []);
+
+    const pollStatus = useCallback(async (sid, targetStatus, onComplete) => {
+        const checkStatus = async () => {
+            try {
+                const response = await getSegmentationStatus(sid);
+                const data = response.data;
+
+                setMessage(data.message || '');
+                setProgress(data.progress || 0);
+
+                if (data.status === targetStatus) {
+                    if (pollingRef.current) {
+                        clearInterval(pollingRef.current);
+                        pollingRef.current = null;
+                    }
+                    onComplete && onComplete(data);
+                } else if (data.status === 'error') {
+                    if (pollingRef.current) {
+                        clearInterval(pollingRef.current);
+                        pollingRef.current = null;
+                    }
+                    setStatus('error');
+                    setError(data.message);
+                }
+            } catch (err) {
+                console.error('Polling error:', err);
+            }
+        };
+
+        pollingRef.current = setInterval(checkStatus, 1000);
+        checkStatus();
+    }, []);
+
+    const uploadFiles = useCallback(async (files, type = 'nifti') => {
+        try {
+            setStatus('uploading');
+            setProgress(10);
+            setMessage('Uploading files...');
+            setError(null);
+
+            let response;
+            if (type === 'nifti' && files.flair && files.t1ce) {
+                response = await uploadNifti(files.flair, files.t1ce);
+            } else if (type === 'dicom') {
+                response = await uploadDicom(files);
+            } else {
+                throw new Error('Invalid file type');
+            }
+
+            const sid = response.data.session_id;
+            setSessionId(sid);
+            setProgress(30);
+            setMessage('Files uploaded successfully');
+            setStatus('ready');
+
+            return sid;
+        } catch (err) {
+            setStatus('error');
+            setError(err.response?.data?.detail || err.message);
+            throw err;
+        }
+    }, []);
+
+    const startSegmentation = useCallback(async (sid = sessionId) => {
+        if (!sid) {
+            setError('No session available');
+            return;
+        }
+
+        try {
+            setStatus('segmenting');
+            setProgress(35);
+            setMessage('Starting segmentation...');
+
+            await runSegmentation(sid);
+
+            pollStatus(sid, 'segmentation_complete', async (data) => {
+                setStatus('segmentation_complete');
+                setProgress(70);
+
+                // Fetch slices after segmentation
+                try {
+                    const slicesResponse = await getOrthogonalSlices(sid);
+                    setSlices(slicesResponse.data);
+                    setSegmentationStats(data.segmentation_stats || null);
+                } catch (err) {
+                    console.error('Failed to fetch slices:', err);
+                }
+            });
+        } catch (err) {
+            setStatus('error');
+            setError(err.response?.data?.detail || err.message);
+        }
+    }, [sessionId, pollStatus]);
+
+    const startAnalysis = useCallback(async (sid = sessionId) => {
+        if (!sid) {
+            setError('No session available');
+            return;
+        }
+
+        try {
+            setStatus('analyzing');
+            setProgress(75);
+            setMessage('Starting LLM analysis...');
+
+            await runAnalysis(sid);
+
+            pollStatus(sid, 'analysis_complete', async () => {
+                try {
+                    const resultResponse = await getAnalysisResult(sid);
+                    setAnalysisResult(resultResponse.data.analysis);
+                    setStatus('complete');
+                    setProgress(100);
+                    setMessage('Analysis complete!');
+                } catch (err) {
+                    console.error('Failed to fetch analysis:', err);
+                    setError('Failed to fetch analysis result');
+                }
+            });
+        } catch (err) {
+            setStatus('error');
+            setError(err.response?.data?.detail || err.message);
+        }
+    }, [sessionId, pollStatus]);
+
+    const refreshSlices = useCallback(async (sliceIndices) => {
+        if (!sessionId) return;
+
+        try {
+            const response = await getOrthogonalSlices(sessionId, sliceIndices);
+            setSlices(response.data);
+        } catch (err) {
+            console.error('Failed to refresh slices:', err);
+        }
+    }, [sessionId]);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        return () => {
+            if (pollingRef.current) {
+                clearInterval(pollingRef.current);
+            }
+        };
+    }, []);
+
+    return {
+        sessionId,
+        status,
+        progress,
+        message,
+        error,
+        segmentationStats,
+        analysisResult,
+        slices,
+        uploadFiles,
+        startSegmentation,
+        startAnalysis,
+        refreshSlices,
+        reset,
+    };
+}

@@ -1,0 +1,50 @@
+{
+  "visual_summary": {
+    "tumor_location": {
+      "hemisphere": "left | right | midline | unclear",
+      "lobe": ["frontal", "temporal"],
+      "depth": "superficial | deep | mixed"
+    },
+    "shape_and_boundaries": {
+      "shape": "regular | irregular"
+    },
+    "internal_appearance": {
+      "heterogeneity": "homogeneous | heterogeneous",
+      "necrotic_or_cystic_appearance": true
+    }
+  },
+
+  "anatomical_context": {
+    "proximity_to_ventricles": "near | far | unclear",
+    "cortical_involvement": true,
+    "midline_effect": "none | mild | noticeable | unclear",
+    "mass_effect_description": "string"
+  },
+
+  "generated_report": {
+    "radiology_style_summary": "string",
+    "bullet_findings": [
+      "string",
+      "string"
+    ]
+  },
+
+  "layperson_explanation": {
+    "enabled": true,
+    "summary": "string"
+  },
+
+  "confidence_and_uncertainty": {
+    "overall_confidence": "low | medium | high",
+    "uncertainty_reasons": [
+      "limited slices",
+      "low contrast",
+      "missing metadata"
+    ]
+  },
+
+  "recommended_next_steps_for_the_tumor": [
+    "string",
+    "string"
+  ]
+}
