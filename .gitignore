@@ -1,3 +1,15 @@
-# Ignore all files in the backend/venv directory
-backend/venv/
+# Ignore virtual environment directories
+venv/
+env/
+
+# Ignore environment variable files
 .env
+
+# Ignore Python bytecode files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Ignore system files
+.DS_Store
