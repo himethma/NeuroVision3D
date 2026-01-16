@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import { Box, RotateCcw, Eye, EyeOff } from 'lucide-react';
 import * as THREE from 'three';
@@ -7,24 +7,24 @@ import './Viewer3D.css';
 
 // Colors for tumor classes
 const TUMOR_COLORS = {
-    necrotic: new THREE.Color(1, 0, 0),    // Red
-    edema: new THREE.Color(0, 1, 0),       // Green  
-    enhancing: new THREE.Color(1, 1, 0),   // Yellow
+    necrotic: [1, 0, 0],     // Red
+    edema: [0, 1, 0],        // Green  
+    enhancing: [1, 1, 0],    // Yellow
 };
 
-// Brain color (semi-transparent gray)
-const BRAIN_COLOR = new THREE.Color(0.7, 0.7, 0.8);
+// Brain Volume using instanced spheres for smoother look
+function BrainMesh({ volumeData, dimensions, selectedModality, showBrain, tumorClasses }) {
+    const meshRef = useRef();
+    const dummy = useMemo(() => new THREE.Object3D(), []);
 
-// Generate point cloud from volume data
-function BrainVolume({ volumeData, dimensions, selectedModality, showBrain, tumorClasses }) {
-    const { positions, colors, count } = useMemo(() => {
+    const { matrices, colors, count } = useMemo(() => {
         if (!volumeData || !dimensions) {
-            return { positions: new Float32Array(0), colors: new Float32Array(0), count: 0 };
+            return { matrices: [], colors: [], count: 0 };
         }
 
         const [dimX, dimY, dimZ] = dimensions;
-        const posArray = [];
-        const colorArray = [];
+        const matricesArr = [];
+        const colorsArr = [];
 
         // Get the appropriate modality data
         const modalityData = selectedModality === 'flair'
@@ -34,17 +34,18 @@ function BrainVolume({ volumeData, dimensions, selectedModality, showBrain, tumo
         const maskData = volumeData.mask_data;
         const brainMask = volumeData.brain_mask;
 
-        // Center offset
-        const offsetX = dimX / 2;
-        const offsetY = dimY / 2;
-        const offsetZ = dimZ / 2;
+        // Normalize dimensions for proper aspect ratio
+        const maxDim = Math.max(dimX, dimY, dimZ);
+        const scaleX = dimX / maxDim * 50;
+        const scaleY = dimY / maxDim * 50;
+        const scaleZ = dimZ / maxDim * 50;
 
-        // Sample rate for performance
-        const sampleRate = Math.max(1, Math.floor(Math.max(dimX, dimY, dimZ) / 48));
+        // Sample at higher density for smoother appearance
+        const step = 1;
 
-        for (let z = 0; z < dimZ; z += sampleRate) {
-            for (let y = 0; y < dimY; y += sampleRate) {
-                for (let x = 0; x < dimX; x += sampleRate) {
+        for (let z = 0; z < dimZ; z += step) {
+            for (let y = 0; y < dimY; y += step) {
+                for (let x = 0; x < dimX; x += step) {
                     const idx = z * dimX * dimY + y * dimX + x;
                     const tumorClass = maskData[idx];
                     const intensity = modalityData[idx] / 255;
@@ -52,87 +53,107 @@ function BrainVolume({ volumeData, dimensions, selectedModality, showBrain, tumo
 
                     // Check if this is a tumor voxel
                     let isTumor = false;
-                    let tumorColor = null;
+                    let color = null;
 
                     if (tumorClass === 1 && tumorClasses.necrotic) {
                         isTumor = true;
-                        tumorColor = TUMOR_COLORS.necrotic;
+                        color = TUMOR_COLORS.necrotic;
                     } else if (tumorClass === 2 && tumorClasses.edema) {
                         isTumor = true;
-                        tumorColor = TUMOR_COLORS.edema;
+                        color = TUMOR_COLORS.edema;
                     } else if (tumorClass === 3 && tumorClasses.enhancing) {
                         isTumor = true;
-                        tumorColor = TUMOR_COLORS.enhancing;
+                        color = TUMOR_COLORS.enhancing;
                     }
 
-                    // Add tumor voxels always, brain voxels only if showBrain is true
+                    // Add tumor voxels always, brain voxels only if showBrain
                     if (isTumor) {
-                        posArray.push(
-                            (x - offsetX),
-                            (y - offsetY),
-                            (z - offsetZ)
-                        );
-                        colorArray.push(tumorColor.r, tumorColor.g, tumorColor.b);
-                    } else if (showBrain && isBrain && intensity > 0.15) {
-                        // Brain surface - only show voxels above threshold
-                        posArray.push(
-                            (x - offsetX),
-                            (y - offsetY),
-                            (z - offsetZ)
-                        );
-                        // Color based on intensity
-                        const c = intensity * 0.6 + 0.2;
-                        colorArray.push(c, c, c + 0.1);
+                        // Position with proper scaling - swap Y and Z for correct orientation
+                        const px = (x / dimX - 0.5) * scaleX * 2;
+                        const py = (z / dimZ - 0.5) * scaleZ * 2;  // Z becomes Y (up)
+                        const pz = (y / dimY - 0.5) * scaleY * 2;  // Y becomes Z (depth)
+
+                        matricesArr.push({ x: px, y: py, z: pz, scale: 1.2 });
+                        colorsArr.push(color);
+                    } else if (showBrain && isBrain && intensity > 0.2) {
+                        const px = (x / dimX - 0.5) * scaleX * 2;
+                        const py = (z / dimZ - 0.5) * scaleZ * 2;
+                        const pz = (y / dimY - 0.5) * scaleY * 2;
+
+                        // Vary size based on intensity for more organic look
+                        const size = 0.6 + intensity * 0.4;
+                        matricesArr.push({ x: px, y: py, z: pz, scale: size });
+
+                        // Gray-ish brain color with slight variation
+                        const gray = 0.5 + intensity * 0.3;
+                        colorsArr.push([gray, gray, gray + 0.05]);
                     }
                 }
             }
         }
 
         return {
-            positions: new Float32Array(posArray),
-            colors: new Float32Array(colorArray),
-            count: posArray.length / 3
+            matrices: matricesArr,
+            colors: colorsArr,
+            count: matricesArr.length
         };
     }, [volumeData, dimensions, selectedModality, showBrain, tumorClasses]);
+
+    // Update instance matrices and colors
+    useMemo(() => {
+        if (!meshRef.current || count === 0) return;
+
+        const colorArray = new Float32Array(count * 3);
+
+        matrices.forEach((m, i) => {
+            dummy.position.set(m.x, m.y, m.z);
+            dummy.scale.setScalar(m.scale);
+            dummy.updateMatrix();
+            meshRef.current.setMatrixAt(i, dummy.matrix);
+
+            const c = colors[i];
+            colorArray[i * 3] = c[0];
+            colorArray[i * 3 + 1] = c[1];
+            colorArray[i * 3 + 2] = c[2];
+        });
+
+        meshRef.current.instanceMatrix.needsUpdate = true;
+        meshRef.current.geometry.setAttribute(
+            'color',
+            new THREE.InstancedBufferAttribute(colorArray, 3)
+        );
+    }, [matrices, colors, count, dummy]);
 
     if (count === 0) return null;
 
     return (
-        <points>
-            <bufferGeometry>
-                <bufferAttribute
-                    attach="attributes-position"
-                    count={count}
-                    array={positions}
-                    itemSize={3}
-                />
-                <bufferAttribute
-                    attach="attributes-color"
-                    count={count}
-                    array={colors}
-                    itemSize={3}
-                />
-            </bufferGeometry>
-            <pointsMaterial
-                size={2.5}
-                vertexColors
-                transparent
-                opacity={0.85}
-                sizeAttenuation
-            />
-        </points>
+        <instancedMesh ref={meshRef} args={[null, null, count]}>
+            <sphereGeometry args={[0.8, 6, 6]} />
+            <meshLambertMaterial vertexColors transparent opacity={0.9} />
+        </instancedMesh>
     );
 }
 
-// Bounding box outline
-function BoundingBox({ dimensions }) {
-    const [dimX, dimY, dimZ] = dimensions || [64, 64, 64];
+// Auto-rotating wrapper
+function Scene({ volumeData, selectedModality, showBrain, tumorClasses, autoRotate }) {
+    const groupRef = useRef();
+
+    useFrame(() => {
+        if (autoRotate && groupRef.current) {
+            groupRef.current.rotation.y += 0.005;
+        }
+    });
 
     return (
-        <lineSegments>
-            <edgesGeometry args={[new THREE.BoxGeometry(dimX, dimY, dimZ)]} />
-            <lineBasicMaterial color="#334155" transparent opacity={0.2} />
-        </lineSegments>
+        <group ref={groupRef}>
+            <BrainMesh
+                volumeData={volumeData}
+                dimensions={volumeData?.dimensions}
+                selectedModality={selectedModality}
+                showBrain={showBrain}
+                tumorClasses={tumorClasses}
+            />
+        </group>
     );
 }
 
@@ -144,7 +165,7 @@ export default function Viewer3D({ volumeData }) {
         edema: true,
         enhancing: true,
     });
-    const [autoRotate, setAutoRotate] = useState(false);
+    const [autoRotate, setAutoRotate] = useState(true);
 
     const toggleTumorClass = (className) => {
         setTumorClasses(prev => ({
@@ -164,7 +185,7 @@ export default function Viewer3D({ volumeData }) {
                 </h3>
                 <div className="header-controls">
                     <button
-                        className={`btn btn-icon ${showBrain ? '' : 'active'}`}
+                        className={`btn btn-icon ${!showBrain ? 'active' : ''}`}
                         onClick={() => setShowBrain(!showBrain)}
                         title={showBrain ? 'Hide brain tissue' : 'Show brain tissue'}
                     >
@@ -201,7 +222,7 @@ export default function Viewer3D({ volumeData }) {
 
             {/* Tumor Class Toggles */}
             <div className="class-toggles">
-                <span className="selector-label">Tumor Regions:</span>
+                <span className="selector-label">Tumor:</span>
                 <div className="toggle-buttons">
                     <label className="toggle-item">
                         <input
@@ -237,25 +258,25 @@ export default function Viewer3D({ volumeData }) {
             <div className="canvas-container">
                 {hasData ? (
                     <Canvas>
-                        <PerspectiveCamera makeDefault position={[0, 0, 120]} fov={50} />
-                        <ambientLight intensity={0.6} />
-                        <pointLight position={[100, 100, 100]} intensity={0.8} />
-                        <pointLight position={[-100, -100, -100]} intensity={0.4} />
+                        <PerspectiveCamera makeDefault position={[0, 30, 80]} fov={45} />
+                        <ambientLight intensity={0.4} />
+                        <directionalLight position={[50, 50, 50]} intensity={0.8} />
+                        <directionalLight position={[-50, -50, -50]} intensity={0.3} />
+                        <pointLight position={[0, 50, 0]} intensity={0.5} />
 
-                        <BrainVolume
+                        <Scene
                             volumeData={volumeData}
-                            dimensions={volumeData.dimensions}
                             selectedModality={selectedModality}
                             showBrain={showBrain}
                             tumorClasses={tumorClasses}
+                            autoRotate={autoRotate}
                         />
-                        <BoundingBox dimensions={volumeData.dimensions} />
 
                         <OrbitControls
                             enableDamping
                             dampingFactor={0.05}
-                            autoRotate={autoRotate}
-                            autoRotateSpeed={1.5}
+                            minDistance={30}
+                            maxDistance={150}
                         />
                     </Canvas>
                 ) : (
