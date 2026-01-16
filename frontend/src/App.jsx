@@ -3,6 +3,7 @@ import { useSession } from './hooks/useSession';
 import FileUpload from './components/FileUpload';
 import ProcessingStatus from './components/ProcessingStatus';
 import SliceViewer from './components/SliceViewer';
+import Viewer3D from './components/Viewer3D';
 import AnalysisResults from './components/AnalysisResults';
 import './App.css';
 
@@ -16,6 +17,7 @@ function App() {
     segmentationStats,
     analysisResult,
     slices,
+    volumeData,
     uploadFiles,
     startSegmentation,
     startAnalysis,
@@ -93,10 +95,14 @@ function App() {
         </aside>
 
         <section className="main-content">
-          <SliceViewer
-            slices={slices}
-            onRefresh={refreshSlices}
-          />
+          {/* 3D and 2D Viewers Grid */}
+          <div className="viewers-row">
+            <Viewer3D volumeData={volumeData} />
+            <SliceViewer
+              slices={slices}
+              onRefresh={refreshSlices}
+            />
+          </div>
 
           <AnalysisResults
             analysis={analysisResult}
@@ -116,3 +122,4 @@ function App() {
 }
 
 export default App;
+

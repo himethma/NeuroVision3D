@@ -7,6 +7,7 @@ import {
     runAnalysis,
     getAnalysisResult,
     getOrthogonalSlices,
+    getVolumeData,
 } from '../services/api';
 
 export function useSession() {
@@ -18,6 +19,7 @@ export function useSession() {
     const [segmentationStats, setSegmentationStats] = useState(null);
     const [analysisResult, setAnalysisResult] = useState(null);
     const [slices, setSlices] = useState(null);
+    const [volumeData, setVolumeData] = useState(null);
 
     const pollingRef = useRef(null);
 
@@ -30,6 +32,7 @@ export function useSession() {
         setSegmentationStats(null);
         setAnalysisResult(null);
         setSlices(null);
+        setVolumeData(null);
         if (pollingRef.current) {
             clearInterval(pollingRef.current);
             pollingRef.current = null;
@@ -116,13 +119,17 @@ export function useSession() {
                 setStatus('segmentation_complete');
                 setProgress(70);
 
-                // Fetch slices after segmentation
+                // Fetch slices and volume data after segmentation
                 try {
-                    const slicesResponse = await getOrthogonalSlices(sid);
+                    const [slicesResponse, volumeResponse] = await Promise.all([
+                        getOrthogonalSlices(sid),
+                        getVolumeData(sid)
+                    ]);
                     setSlices(slicesResponse.data);
+                    setVolumeData(volumeResponse.data);
                     setSegmentationStats(data.segmentation_stats || null);
                 } catch (err) {
-                    console.error('Failed to fetch slices:', err);
+                    console.error('Failed to fetch visualization data:', err);
                 }
             });
         } catch (err) {
@@ -192,6 +199,7 @@ export function useSession() {
         segmentationStats,
         analysisResult,
         slices,
+        volumeData,
         uploadFiles,
         startSegmentation,
         startAnalysis,

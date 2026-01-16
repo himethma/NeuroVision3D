@@ -4,6 +4,19 @@
   gap: var(--space-sm);
 }
 
+/* Viewers Row - 3D and 2D side by side */
+.viewers-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-lg);
+}
+
+@media (max-width: 1400px) {
+  .viewers-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Stats Card */
 .stats-card {
   padding: var(--space-md);
