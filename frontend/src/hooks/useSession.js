@@ -98,7 +98,8 @@ export function useSession() {
         }
     }, []);
 
-    const startSegmentation = useCallback(async (sid = sessionId) => {
+    const startSegmentation = useCallback(async () => {
+        const sid = sessionId;
         if (!sid) {
             setError('No session available');
             return;
@@ -130,7 +131,8 @@ export function useSession() {
         }
     }, [sessionId, pollStatus]);
 
-    const startAnalysis = useCallback(async (sid = sessionId) => {
+    const startAnalysis = useCallback(async () => {
+        const sid = sessionId;
         if (!sid) {
             setError('No session available');
             return;
