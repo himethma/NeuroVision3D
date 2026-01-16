@@ -1,63 +1,88 @@
 import { useState, useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
-import { Box, RotateCcw } from 'lucide-react';
+import { Box, RotateCcw, Eye, EyeOff } from 'lucide-react';
 import * as THREE from 'three';
 import './Viewer3D.css';
 
-// Tumor class colors matching the 2D viewer
+// Colors for tumor classes
 const TUMOR_COLORS = {
-    necrotic: new THREE.Color(0xff0000),   // Red
-    edema: new THREE.Color(0x00ff00),      // Green
-    enhancing: new THREE.Color(0xffff00),  // Yellow
+    necrotic: new THREE.Color(1, 0, 0),    // Red
+    edema: new THREE.Color(0, 1, 0),       // Green  
+    enhancing: new THREE.Color(1, 1, 0),   // Yellow
 };
 
-// Generate voxel instances from volume data
-function TumorVoxels({ volumeData, dimensions, visibleClasses, voxelSize = 1 }) {
-    const meshRef = useRef();
+// Brain color (semi-transparent gray)
+const BRAIN_COLOR = new THREE.Color(0.7, 0.7, 0.8);
 
+// Generate point cloud from volume data
+function BrainVolume({ volumeData, dimensions, selectedModality, showBrain, tumorClasses }) {
     const { positions, colors, count } = useMemo(() => {
         if (!volumeData || !dimensions) {
-            return { positions: [], colors: [], count: 0 };
+            return { positions: new Float32Array(0), colors: new Float32Array(0), count: 0 };
         }
 
         const [dimX, dimY, dimZ] = dimensions;
         const posArray = [];
         const colorArray = [];
 
+        // Get the appropriate modality data
+        const modalityData = selectedModality === 'flair'
+            ? volumeData.flair_data
+            : volumeData.t1ce_data;
+
+        const maskData = volumeData.mask_data;
+        const brainMask = volumeData.brain_mask;
+
         // Center offset
         const offsetX = dimX / 2;
         const offsetY = dimY / 2;
         const offsetZ = dimZ / 2;
 
-        // Sample rate for performance (skip voxels for large volumes)
-        const sampleRate = Math.max(1, Math.floor(Math.max(dimX, dimY, dimZ) / 64));
+        // Sample rate for performance
+        const sampleRate = Math.max(1, Math.floor(Math.max(dimX, dimY, dimZ) / 48));
 
         for (let z = 0; z < dimZ; z += sampleRate) {
             for (let y = 0; y < dimY; y += sampleRate) {
                 for (let x = 0; x < dimX; x += sampleRate) {
                     const idx = z * dimX * dimY + y * dimX + x;
-                    const classId = volumeData[idx];
+                    const tumorClass = maskData[idx];
+                    const intensity = modalityData[idx] / 255;
+                    const isBrain = brainMask[idx] > 0;
 
-                    // Skip background (0) and non-visible classes
-                    if (classId === 0) continue;
+                    // Check if this is a tumor voxel
+                    let isTumor = false;
+                    let tumorColor = null;
 
-                    let color = null;
-                    if (classId === 1 && visibleClasses.necrotic) {
-                        color = TUMOR_COLORS.necrotic;
-                    } else if (classId === 2 && visibleClasses.edema) {
-                        color = TUMOR_COLORS.edema;
-                    } else if (classId === 3 && visibleClasses.enhancing) {
-                        color = TUMOR_COLORS.enhancing;
+                    if (tumorClass === 1 && tumorClasses.necrotic) {
+                        isTumor = true;
+                        tumorColor = TUMOR_COLORS.necrotic;
+                    } else if (tumorClass === 2 && tumorClasses.edema) {
+                        isTumor = true;
+                        tumorColor = TUMOR_COLORS.edema;
+                    } else if (tumorClass === 3 && tumorClasses.enhancing) {
+                        isTumor = true;
+                        tumorColor = TUMOR_COLORS.enhancing;
                     }
 
-                    if (color) {
+                    // Add tumor voxels always, brain voxels only if showBrain is true
+                    if (isTumor) {
                         posArray.push(
-                            (x - offsetX) * voxelSize,
-                            (y - offsetY) * voxelSize,
-                            (z - offsetZ) * voxelSize
+                            (x - offsetX),
+                            (y - offsetY),
+                            (z - offsetZ)
                         );
-                        colorArray.push(color.r, color.g, color.b);
+                        colorArray.push(tumorColor.r, tumorColor.g, tumorColor.b);
+                    } else if (showBrain && isBrain && intensity > 0.15) {
+                        // Brain surface - only show voxels above threshold
+                        posArray.push(
+                            (x - offsetX),
+                            (y - offsetY),
+                            (z - offsetZ)
+                        );
+                        // Color based on intensity
+                        const c = intensity * 0.6 + 0.2;
+                        colorArray.push(c, c, c + 0.1);
                     }
                 }
             }
@@ -68,12 +93,12 @@ function TumorVoxels({ volumeData, dimensions, visibleClasses, voxelSize = 1 }) 
             colors: new Float32Array(colorArray),
             count: posArray.length / 3
         };
-    }, [volumeData, dimensions, visibleClasses, voxelSize]);
+    }, [volumeData, dimensions, selectedModality, showBrain, tumorClasses]);
 
     if (count === 0) return null;
 
     return (
-        <points ref={meshRef}>
+        <points>
             <bufferGeometry>
                 <bufferAttribute
                     attach="attributes-position"
@@ -89,52 +114,40 @@ function TumorVoxels({ volumeData, dimensions, visibleClasses, voxelSize = 1 }) 
                 />
             </bufferGeometry>
             <pointsMaterial
-                size={2}
+                size={2.5}
                 vertexColors
                 transparent
-                opacity={0.8}
+                opacity={0.85}
                 sizeAttenuation
             />
         </points>
     );
 }
 
-// Brain outline (simplified wireframe)
-function BrainOutline({ dimensions }) {
+// Bounding box outline
+function BoundingBox({ dimensions }) {
     const [dimX, dimY, dimZ] = dimensions || [64, 64, 64];
 
     return (
         <lineSegments>
             <edgesGeometry args={[new THREE.BoxGeometry(dimX, dimY, dimZ)]} />
-            <lineBasicMaterial color="#334155" transparent opacity={0.3} />
+            <lineBasicMaterial color="#334155" transparent opacity={0.2} />
         </lineSegments>
     );
 }
 
-// Auto-rotate component
-function AutoRotate({ enabled, speed = 0.5 }) {
-    const controlsRef = useRef();
-
-    useFrame(() => {
-        if (enabled && controlsRef.current) {
-            controlsRef.current.autoRotate = true;
-            controlsRef.current.autoRotateSpeed = speed;
-        }
-    });
-
-    return <OrbitControls ref={controlsRef} enableDamping dampingFactor={0.05} />;
-}
-
 export default function Viewer3D({ volumeData }) {
-    const [visibleClasses, setVisibleClasses] = useState({
+    const [selectedModality, setSelectedModality] = useState('flair');
+    const [showBrain, setShowBrain] = useState(true);
+    const [tumorClasses, setTumorClasses] = useState({
         necrotic: true,
         edema: true,
         enhancing: true,
     });
     const [autoRotate, setAutoRotate] = useState(false);
 
-    const toggleClass = (className) => {
-        setVisibleClasses(prev => ({
+    const toggleTumorClass = (className) => {
+        setTumorClasses(prev => ({
             ...prev,
             [className]: !prev[className]
         }));
@@ -147,82 +160,115 @@ export default function Viewer3D({ volumeData }) {
             <div className="card-header">
                 <h3 className="card-title">
                     <Box size={20} />
-                    3D Tumor View
+                    3D Brain View
                 </h3>
-                <button
-                    className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
-                    onClick={() => setAutoRotate(!autoRotate)}
-                    title="Toggle auto-rotate"
-                >
-                    <RotateCcw size={18} />
-                </button>
+                <div className="header-controls">
+                    <button
+                        className={`btn btn-icon ${showBrain ? '' : 'active'}`}
+                        onClick={() => setShowBrain(!showBrain)}
+                        title={showBrain ? 'Hide brain tissue' : 'Show brain tissue'}
+                    >
+                        {showBrain ? <Eye size={18} /> : <EyeOff size={18} />}
+                    </button>
+                    <button
+                        className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
+                        onClick={() => setAutoRotate(!autoRotate)}
+                        title="Toggle auto-rotate"
+                    >
+                        <RotateCcw size={18} />
+                    </button>
+                </div>
             </div>
 
-            {/* Class visibility toggles */}
+            {/* Modality Selection */}
+            <div className="modality-selector">
+                <span className="selector-label">Modality:</span>
+                <div className="modality-buttons">
+                    <button
+                        className={`modality-btn ${selectedModality === 'flair' ? 'active' : ''}`}
+                        onClick={() => setSelectedModality('flair')}
+                    >
+                        FLAIR
+                    </button>
+                    <button
+                        className={`modality-btn ${selectedModality === 't1ce' ? 'active' : ''}`}
+                        onClick={() => setSelectedModality('t1ce')}
+                    >
+                        T1ce
+                    </button>
+                </div>
+            </div>
+
+            {/* Tumor Class Toggles */}
             <div className="class-toggles">
-                <label className="toggle-item">
-                    <input
-                        type="checkbox"
-                        checked={visibleClasses.necrotic}
-                        onChange={() => toggleClass('necrotic')}
-                    />
-                    <span className="toggle-color necrotic"></span>
-                    <span>Necrotic/Core</span>
-                </label>
-                <label className="toggle-item">
-                    <input
-                        type="checkbox"
-                        checked={visibleClasses.edema}
-                        onChange={() => toggleClass('edema')}
-                    />
-                    <span className="toggle-color edema"></span>
-                    <span>Edema</span>
-                </label>
-                <label className="toggle-item">
-                    <input
-                        type="checkbox"
-                        checked={visibleClasses.enhancing}
-                        onChange={() => toggleClass('enhancing')}
-                    />
-                    <span className="toggle-color enhancing"></span>
-                    <span>Enhancing</span>
-                </label>
+                <span className="selector-label">Tumor Regions:</span>
+                <div className="toggle-buttons">
+                    <label className="toggle-item">
+                        <input
+                            type="checkbox"
+                            checked={tumorClasses.necrotic}
+                            onChange={() => toggleTumorClass('necrotic')}
+                        />
+                        <span className="toggle-color necrotic"></span>
+                        <span>Necrotic</span>
+                    </label>
+                    <label className="toggle-item">
+                        <input
+                            type="checkbox"
+                            checked={tumorClasses.edema}
+                            onChange={() => toggleTumorClass('edema')}
+                        />
+                        <span className="toggle-color edema"></span>
+                        <span>Edema</span>
+                    </label>
+                    <label className="toggle-item">
+                        <input
+                            type="checkbox"
+                            checked={tumorClasses.enhancing}
+                            onChange={() => toggleTumorClass('enhancing')}
+                        />
+                        <span className="toggle-color enhancing"></span>
+                        <span>Enhancing</span>
+                    </label>
+                </div>
             </div>
 
             {/* 3D Canvas */}
             <div className="canvas-container">
                 {hasData ? (
                     <Canvas>
-                        <PerspectiveCamera makeDefault position={[0, 0, 150]} fov={50} />
-                        <ambientLight intensity={0.5} />
-                        <pointLight position={[100, 100, 100]} intensity={1} />
-                        <pointLight position={[-100, -100, -100]} intensity={0.5} />
+                        <PerspectiveCamera makeDefault position={[0, 0, 120]} fov={50} />
+                        <ambientLight intensity={0.6} />
+                        <pointLight position={[100, 100, 100]} intensity={0.8} />
+                        <pointLight position={[-100, -100, -100]} intensity={0.4} />
 
-                        <TumorVoxels
-                            volumeData={volumeData.mask_data}
+                        <BrainVolume
+                            volumeData={volumeData}
                             dimensions={volumeData.dimensions}
-                            visibleClasses={visibleClasses}
+                            selectedModality={selectedModality}
+                            showBrain={showBrain}
+                            tumorClasses={tumorClasses}
                         />
-                        <BrainOutline dimensions={volumeData.dimensions} />
+                        <BoundingBox dimensions={volumeData.dimensions} />
 
                         <OrbitControls
                             enableDamping
                             dampingFactor={0.05}
                             autoRotate={autoRotate}
-                            autoRotateSpeed={1}
+                            autoRotateSpeed={1.5}
                         />
                     </Canvas>
                 ) : (
                     <div className="empty-canvas">
                         <Box size={48} />
                         <p>No 3D data available</p>
-                        <span className="text-muted">Complete segmentation to view tumor in 3D</span>
+                        <span className="text-muted">Complete segmentation to view brain in 3D</span>
                     </div>
                 )}
             </div>
 
             <div className="controls-hint">
-                <span>🖱️ Left-drag: Rotate</span>
+                <span>🖱️ Drag: Rotate</span>
                 <span>⚙️ Scroll: Zoom</span>
                 <span>➡️ Right-drag: Pan</span>
             </div>

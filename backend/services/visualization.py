@@ -19,7 +19,7 @@ async def get_volume_for_visualization(
 ) -> Dict[str, Any]:
     """
     Get 3D volume data for Three.js visualization
-    Returns downsampled volume data and dimensions
+    Returns downsampled volume data for both modalities and tumor mask
     """
     session = sessions[session_id]
     mask_path = session.get("mask_path")
@@ -31,30 +31,48 @@ async def get_volume_for_visualization(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    # Load original FLAIR for brain visualization
+    # Load both modalities
+    flair = None
+    t1ce = None
+    
     if session["type"] == "nifti":
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
+        
+        t1ce_nii = nib.load(session["t1ce_path"])
+        t1ce = t1ce_nii.get_fdata()
     else:
-        flair = np.zeros_like(mask)
+        flair = np.zeros_like(mask, dtype=np.float32)
+        t1ce = np.zeros_like(mask, dtype=np.float32)
     
     # Downsample for web visualization (max 64^3 for performance)
     target_size = 64
     factors = [max(1, s // target_size) for s in mask.shape]
     
-    mask_downsampled = mask[::factors[0], ::factors[1], ::factors[2]]
-    flair_downsampled = flair[::factors[0], ::factors[1], ::factors[2]]
+    mask_ds = mask[::factors[0], ::factors[1], ::factors[2]]
+    flair_ds = flair[::factors[0], ::factors[1], ::factors[2]]
+    t1ce_ds = t1ce[::factors[0], ::factors[1], ::factors[2]]
     
-    # Normalize FLAIR for visualization
-    flair_norm = flair_downsampled.copy()
-    if flair_norm.max() > 0:
-        flair_norm = (flair_norm / flair_norm.max() * 255).astype(np.uint8)
+    # Normalize modalities to 0-255 range
+    def normalize_volume(vol):
+        vol_norm = vol.copy()
+        if vol_norm.max() > 0:
+            vol_norm = (vol_norm / vol_norm.max() * 255).astype(np.uint8)
+        return vol_norm
+    
+    flair_norm = normalize_volume(flair_ds)
+    t1ce_norm = normalize_volume(t1ce_ds)
+    
+    # Create brain mask (non-zero voxels in either modality)
+    brain_mask = ((flair_ds > flair_ds.max() * 0.1) | (t1ce_ds > t1ce_ds.max() * 0.1)).astype(np.uint8)
     
     return {
-        "dimensions": list(mask_downsampled.shape),
+        "dimensions": list(mask_ds.shape),
         "original_dimensions": list(mask.shape),
-        "mask_data": mask_downsampled.flatten().tolist(),
-        "brain_data": flair_norm.flatten().tolist(),
+        "mask_data": mask_ds.flatten().tolist(),
+        "flair_data": flair_norm.flatten().tolist(),
+        "t1ce_data": t1ce_norm.flatten().tolist(),
+        "brain_mask": brain_mask.flatten().tolist(),
         "classes": {
             0: "NOT tumor",
             1: "NECROTIC/CORE", 
