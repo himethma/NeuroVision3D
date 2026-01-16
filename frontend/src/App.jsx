@@ -97,7 +97,7 @@ function App() {
         <section className="main-content">
           {/* 3D and 2D Viewers Grid */}
           <div className="viewers-row">
-            <Viewer3D volumeData={volumeData} />
+            <Viewer3D sessionId={sessionId} volumeData={volumeData} />
             <SliceViewer
               slices={slices}
               onRefresh={refreshSlices}

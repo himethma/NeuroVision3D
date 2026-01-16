@@ -1,180 +1,74 @@
-import { useState, useMemo, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
-import { Box, RotateCcw, Eye, EyeOff } from 'lucide-react';
-import * as THREE from 'three';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Box, RotateCcw, Pause, Play, Loader } from 'lucide-react';
 import './Viewer3D.css';
 
-// Colors for tumor classes
-const TUMOR_COLORS = {
-    necrotic: [1, 0, 0],     // Red
-    edema: [0, 1, 0],        // Green  
-    enhancing: [1, 1, 0],    // Yellow
-};
+// API base URL
+const API_BASE = 'http://localhost:8000';
 
-// Brain Volume using instanced spheres for smoother look
-function BrainMesh({ volumeData, dimensions, selectedModality, showBrain, tumorClasses }) {
-    const meshRef = useRef();
-    const dummy = useMemo(() => new THREE.Object3D(), []);
-
-    const { matrices, colors, count } = useMemo(() => {
-        if (!volumeData || !dimensions) {
-            return { matrices: [], colors: [], count: 0 };
-        }
-
-        const [dimX, dimY, dimZ] = dimensions;
-        const matricesArr = [];
-        const colorsArr = [];
-
-        // Get the appropriate modality data
-        const modalityData = selectedModality === 'flair'
-            ? volumeData.flair_data
-            : volumeData.t1ce_data;
-
-        const maskData = volumeData.mask_data;
-        const brainMask = volumeData.brain_mask;
-
-        // Normalize dimensions for proper aspect ratio
-        const maxDim = Math.max(dimX, dimY, dimZ);
-        const scaleX = dimX / maxDim * 50;
-        const scaleY = dimY / maxDim * 50;
-        const scaleZ = dimZ / maxDim * 50;
-
-        // Sample at higher density for smoother appearance
-        const step = 1;
-
-        for (let z = 0; z < dimZ; z += step) {
-            for (let y = 0; y < dimY; y += step) {
-                for (let x = 0; x < dimX; x += step) {
-                    const idx = z * dimX * dimY + y * dimX + x;
-                    const tumorClass = maskData[idx];
-                    const intensity = modalityData[idx] / 255;
-                    const isBrain = brainMask[idx] > 0;
-
-                    // Check if this is a tumor voxel
-                    let isTumor = false;
-                    let color = null;
-
-                    if (tumorClass === 1 && tumorClasses.necrotic) {
-                        isTumor = true;
-                        color = TUMOR_COLORS.necrotic;
-                    } else if (tumorClass === 2 && tumorClasses.edema) {
-                        isTumor = true;
-                        color = TUMOR_COLORS.edema;
-                    } else if (tumorClass === 3 && tumorClasses.enhancing) {
-                        isTumor = true;
-                        color = TUMOR_COLORS.enhancing;
-                    }
-
-                    // Add tumor voxels always, brain voxels only if showBrain
-                    if (isTumor) {
-                        // Position with proper scaling - swap Y and Z for correct orientation
-                        const px = (x / dimX - 0.5) * scaleX * 2;
-                        const py = (z / dimZ - 0.5) * scaleZ * 2;  // Z becomes Y (up)
-                        const pz = (y / dimY - 0.5) * scaleY * 2;  // Y becomes Z (depth)
-
-                        matricesArr.push({ x: px, y: py, z: pz, scale: 1.2 });
-                        colorsArr.push(color);
-                    } else if (showBrain && isBrain && intensity > 0.2) {
-                        const px = (x / dimX - 0.5) * scaleX * 2;
-                        const py = (z / dimZ - 0.5) * scaleZ * 2;
-                        const pz = (y / dimY - 0.5) * scaleY * 2;
-
-                        // Vary size based on intensity for more organic look
-                        const size = 0.6 + intensity * 0.4;
-                        matricesArr.push({ x: px, y: py, z: pz, scale: size });
-
-                        // Gray-ish brain color with slight variation
-                        const gray = 0.5 + intensity * 0.3;
-                        colorsArr.push([gray, gray, gray + 0.05]);
-                    }
-                }
-            }
-        }
-
-        return {
-            matrices: matricesArr,
-            colors: colorsArr,
-            count: matricesArr.length
-        };
-    }, [volumeData, dimensions, selectedModality, showBrain, tumorClasses]);
-
-    // Update instance matrices and colors
-    useMemo(() => {
-        if (!meshRef.current || count === 0) return;
-
-        const colorArray = new Float32Array(count * 3);
-
-        matrices.forEach((m, i) => {
-            dummy.position.set(m.x, m.y, m.z);
-            dummy.scale.setScalar(m.scale);
-            dummy.updateMatrix();
-            meshRef.current.setMatrixAt(i, dummy.matrix);
-
-            const c = colors[i];
-            colorArray[i * 3] = c[0];
-            colorArray[i * 3 + 1] = c[1];
-            colorArray[i * 3 + 2] = c[2];
-        });
-
-        meshRef.current.instanceMatrix.needsUpdate = true;
-        meshRef.current.geometry.setAttribute(
-            'color',
-            new THREE.InstancedBufferAttribute(colorArray, 3)
-        );
-    }, [matrices, colors, count, dummy]);
-
-    if (count === 0) return null;
-
-    return (
-        <instancedMesh ref={meshRef} args={[null, null, count]}>
-            <sphereGeometry args={[0.8, 6, 6]} />
-            <meshLambertMaterial vertexColors transparent opacity={0.9} />
-        </instancedMesh>
-    );
-}
-
-// Auto-rotating wrapper
-function Scene({ volumeData, selectedModality, showBrain, tumorClasses, autoRotate }) {
-    const groupRef = useRef();
-
-    useFrame(() => {
-        if (autoRotate && groupRef.current) {
-            groupRef.current.rotation.y += 0.005;
-        }
-    });
-
-    return (
-        <group ref={groupRef}>
-            <BrainMesh
-                volumeData={volumeData}
-                dimensions={volumeData?.dimensions}
-                selectedModality={selectedModality}
-                showBrain={showBrain}
-                tumorClasses={tumorClasses}
-            />
-        </group>
-    );
-}
-
-export default function Viewer3D({ volumeData }) {
+export default function Viewer3D({ sessionId, volumeData }) {
     const [selectedModality, setSelectedModality] = useState('flair');
-    const [showBrain, setShowBrain] = useState(true);
-    const [tumorClasses, setTumorClasses] = useState({
-        necrotic: true,
-        edema: true,
-        enhancing: true,
-    });
     const [autoRotate, setAutoRotate] = useState(true);
+    const [mipFrames, setMipFrames] = useState([]);
+    const [currentFrame, setCurrentFrame] = useState(0);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+    const animationRef = useRef(null);
+    const lastFrameTime = useRef(0);
 
-    const toggleTumorClass = (className) => {
-        setTumorClasses(prev => ({
-            ...prev,
-            [className]: !prev[className]
-        }));
-    };
+    // Fetch MIP frames when session or modality changes
+    useEffect(() => {
+        if (!sessionId) return;
 
-    const hasData = volumeData?.mask_data && volumeData?.dimensions;
+        const fetchMipFrames = async () => {
+            setLoading(true);
+            setError(null);
+            try {
+                const response = await fetch(
+                    `${API_BASE}/api/visualize/${sessionId}/mip?modality=${selectedModality}&frames=24`
+                );
+                if (!response.ok) {
+                    throw new Error('Failed to load 3D visualization');
+                }
+                const data = await response.json();
+                setMipFrames(data.frames || []);
+                setCurrentFrame(0);
+            } catch (err) {
+                setError(err.message);
+                setMipFrames([]);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchMipFrames();
+    }, [sessionId, selectedModality]);
+
+    // Animation loop
+    const animate = useCallback((timestamp) => {
+        if (!autoRotate || mipFrames.length === 0) return;
+
+        // Control animation speed (about 100ms per frame = 10 fps)
+        if (timestamp - lastFrameTime.current > 100) {
+            setCurrentFrame(prev => (prev + 1) % mipFrames.length);
+            lastFrameTime.current = timestamp;
+        }
+
+        animationRef.current = requestAnimationFrame(animate);
+    }, [autoRotate, mipFrames.length]);
+
+    useEffect(() => {
+        if (autoRotate && mipFrames.length > 0) {
+            animationRef.current = requestAnimationFrame(animate);
+        }
+        return () => {
+            if (animationRef.current) {
+                cancelAnimationFrame(animationRef.current);
+            }
+        };
+    }, [autoRotate, mipFrames.length, animate]);
+
+    const hasData = mipFrames.length > 0;
+    const currentImage = hasData ? mipFrames[currentFrame]?.image : null;
 
     return (
         <div className="card viewer-3d">
@@ -185,16 +79,19 @@ export default function Viewer3D({ volumeData }) {
                 </h3>
                 <div className="header-controls">
                     <button
-                        className={`btn btn-icon ${!showBrain ? 'active' : ''}`}
-                        onClick={() => setShowBrain(!showBrain)}
-                        title={showBrain ? 'Hide brain tissue' : 'Show brain tissue'}
+                        className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
+                        onClick={() => setAutoRotate(!autoRotate)}
+                        title={autoRotate ? 'Pause rotation' : 'Resume rotation'}
                     >
-                        {showBrain ? <Eye size={18} /> : <EyeOff size={18} />}
+                        {autoRotate ? <Pause size={18} /> : <Play size={18} />}
                     </button>
                     <button
                         className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
-                        onClick={() => setAutoRotate(!autoRotate)}
-                        title="Toggle auto-rotate"
+                        onClick={() => {
+                            setCurrentFrame(0);
+                            setAutoRotate(true);
+                        }}
+                        title="Reset rotation"
                     >
                         <RotateCcw size={18} />
                     </button>
@@ -208,77 +105,64 @@ export default function Viewer3D({ volumeData }) {
                     <button
                         className={`modality-btn ${selectedModality === 'flair' ? 'active' : ''}`}
                         onClick={() => setSelectedModality('flair')}
+                        disabled={loading}
                     >
                         FLAIR
                     </button>
                     <button
                         className={`modality-btn ${selectedModality === 't1ce' ? 'active' : ''}`}
                         onClick={() => setSelectedModality('t1ce')}
+                        disabled={loading}
                     >
                         T1ce
                     </button>
                 </div>
             </div>
 
-            {/* Tumor Class Toggles */}
+            {/* Tumor Legend */}
             <div className="class-toggles">
                 <span className="selector-label">Tumor:</span>
                 <div className="toggle-buttons">
-                    <label className="toggle-item">
-                        <input
-                            type="checkbox"
-                            checked={tumorClasses.necrotic}
-                            onChange={() => toggleTumorClass('necrotic')}
-                        />
+                    <div className="legend-item">
                         <span className="toggle-color necrotic"></span>
                         <span>Necrotic</span>
-                    </label>
-                    <label className="toggle-item">
-                        <input
-                            type="checkbox"
-                            checked={tumorClasses.edema}
-                            onChange={() => toggleTumorClass('edema')}
-                        />
+                    </div>
+                    <div className="legend-item">
                         <span className="toggle-color edema"></span>
                         <span>Edema</span>
-                    </label>
-                    <label className="toggle-item">
-                        <input
-                            type="checkbox"
-                            checked={tumorClasses.enhancing}
-                            onChange={() => toggleTumorClass('enhancing')}
-                        />
+                    </div>
+                    <div className="legend-item">
                         <span className="toggle-color enhancing"></span>
                         <span>Enhancing</span>
-                    </label>
+                    </div>
                 </div>
             </div>
 
-            {/* 3D Canvas */}
-            <div className="canvas-container">
-                {hasData ? (
-                    <Canvas>
-                        <PerspectiveCamera makeDefault position={[0, 30, 80]} fov={45} />
-                        <ambientLight intensity={0.4} />
-                        <directionalLight position={[50, 50, 50]} intensity={0.8} />
-                        <directionalLight position={[-50, -50, -50]} intensity={0.3} />
-                        <pointLight position={[0, 50, 0]} intensity={0.5} />
-
-                        <Scene
-                            volumeData={volumeData}
-                            selectedModality={selectedModality}
-                            showBrain={showBrain}
-                            tumorClasses={tumorClasses}
-                            autoRotate={autoRotate}
+            {/* MIP Display Canvas */}
+            <div className="canvas-container mip-container">
+                {loading ? (
+                    <div className="loading-state">
+                        <Loader size={48} className="spin" />
+                        <p>Generating 3D visualization...</p>
+                        <span className="text-muted">This may take a moment</span>
+                    </div>
+                ) : error ? (
+                    <div className="error-state">
+                        <Box size={48} />
+                        <p>Error loading visualization</p>
+                        <span className="text-muted">{error}</span>
+                    </div>
+                ) : hasData && currentImage ? (
+                    <div className="mip-display">
+                        <img
+                            src={`data:image/png;base64,${currentImage}`}
+                            alt={`Brain MIP - Frame ${currentFrame + 1}`}
+                            className="mip-image"
                         />
-
-                        <OrbitControls
-                            enableDamping
-                            dampingFactor={0.05}
-                            minDistance={30}
-                            maxDistance={150}
-                        />
-                    </Canvas>
+                        <div className="frame-indicator">
+                            {currentFrame + 1} / {mipFrames.length}
+                        </div>
+                    </div>
                 ) : (
                     <div className="empty-canvas">
                         <Box size={48} />
@@ -289,9 +173,8 @@ export default function Viewer3D({ volumeData }) {
             </div>
 
             <div className="controls-hint">
-                <span>🖱️ Drag: Rotate</span>
-                <span>⚙️ Scroll: Zoom</span>
-                <span>➡️ Right-drag: Pan</span>
+                <span>🧠 Maximum Intensity Projection (MIP)</span>
+                <span>🔄 {autoRotate ? 'Auto-rotating' : 'Paused'}</span>
             </div>
         </div>
     );

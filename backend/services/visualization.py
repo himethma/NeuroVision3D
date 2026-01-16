@@ -10,6 +10,7 @@ from typing import Dict, Any, Optional, List
 import base64
 from io import BytesIO
 from PIL import Image
+import scipy.ndimage
 
 
 async def get_volume_for_visualization(
@@ -263,3 +264,127 @@ async def get_tumor_slices_for_llm(
         })
     
     return images
+
+
+async def get_mip_projections(
+    session_id: str,
+    sessions: dict,
+    results_dir: Path,
+    num_frames: int = 24,
+    selected_modality: str = "flair"
+) -> Dict[str, Any]:
+    """
+    Generate Maximum Intensity Projection (MIP) frames for 3D visualization.
+    Uses rotation and projection technique for realistic brain rendering.
+    
+    Args:
+        session_id: Session identifier
+        sessions: Session storage dict
+        results_dir: Path to results directory
+        num_frames: Number of rotation frames (default 24 for 15-degree steps)
+        selected_modality: 'flair' or 't1ce'
+    
+    Returns:
+        Dictionary with frames and metadata
+    """
+    session = sessions[session_id]
+    mask_path = session.get("mask_path")
+    
+    if not mask_path or not Path(mask_path).exists():
+        raise FileNotFoundError("Segmentation mask not found")
+    
+    # Load mask
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+    
+    # Load selected modality
+    if session["type"] == "nifti":
+        if selected_modality == "flair":
+            vol_nii = nib.load(session["flair_path"])
+        else:
+            vol_nii = nib.load(session["t1ce_path"])
+        volume = vol_nii.get_fdata()
+    else:
+        volume = np.zeros_like(mask, dtype=np.float32)
+    
+    # Downsample for performance (max 128^3)
+    target_size = 128
+    factors = [max(1, s // target_size) for s in mask.shape]
+    
+    volume_ds = volume[::factors[0], ::factors[1], ::factors[2]]
+    mask_ds = mask[::factors[0], ::factors[1], ::factors[2]]
+    
+    # Normalize volume to 0-255
+    volume_norm = volume_ds.copy()
+    if volume_norm.max() > 0:
+        volume_norm = (volume_norm / volume_norm.max() * 255).astype(np.float32)
+    
+    # Create RGB volume with tumor colors overlaid
+    # Start with grayscale brain
+    rgb_volume = np.stack([volume_norm, volume_norm, volume_norm], axis=-1)
+    
+    # Tumor colormap (RGB 0-255)
+    tumor_colors = {
+        1: [255, 0, 0],      # Necrotic - Red
+        2: [0, 255, 0],      # Edema - Green
+        3: [255, 255, 0],    # Enhancing - Yellow
+    }
+    
+    # Apply tumor colors to the volume
+    for label, color in tumor_colors.items():
+        tumor_mask = mask_ds == label
+        for c in range(3):
+            rgb_volume[:, :, :, c][tumor_mask] = color[c]
+    
+    # Get global intensity range for consistent brightness
+    vmin, vmax = 0, 255
+    
+    # Generate MIP frames at different angles
+    frames = []
+    angle_step = 360 // num_frames
+    
+    for angle in range(0, 360, angle_step):
+        # Rotate the RGB volume around the axial plane (axes 0 and 1)
+        rotated_r = scipy.ndimage.rotate(rgb_volume[:, :, :, 0], angle, axes=(0, 1), reshape=False, order=1)
+        rotated_g = scipy.ndimage.rotate(rgb_volume[:, :, :, 1], angle, axes=(0, 1), reshape=False, order=1)
+        rotated_b = scipy.ndimage.rotate(rgb_volume[:, :, :, 2], angle, axes=(0, 1), reshape=False, order=1)
+        
+        # Compute Maximum Intensity Projection along axis 1
+        mip_r = np.max(rotated_r, axis=1)
+        mip_g = np.max(rotated_g, axis=1)
+        mip_b = np.max(rotated_b, axis=1)
+        
+        # Stack into RGB image
+        mip_rgb = np.stack([mip_r, mip_g, mip_b], axis=-1)
+        
+        # Rotate 90 degrees so brain appears upright
+        mip_rgb = np.rot90(mip_rgb)
+        
+        # Clip to valid range and convert to uint8
+        mip_rgb = np.clip(mip_rgb, 0, 255).astype(np.uint8)
+        
+        # Convert to base64 PNG
+        img = Image.fromarray(mip_rgb)
+        buffer = BytesIO()
+        img.save(buffer, format="PNG")
+        frame_base64 = base64.b64encode(buffer.getvalue()).decode()
+        
+        frames.append({
+            "angle": angle,
+            "image": frame_base64
+        })
+    
+    return {
+        "frames": frames,
+        "num_frames": len(frames),
+        "dimensions": list(volume_ds.shape),
+        "original_dimensions": list(volume.shape),
+        "modality": selected_modality,
+        "colormap": {
+            "0": {"name": "Brain Tissue", "color": "#808080"},
+            "1": {"name": "Necrotic/Core", "color": "#FF0000"},
+            "2": {"name": "Edema", "color": "#00FF00"},
+            "3": {"name": "Enhancing", "color": "#FFFF00"}
+        }
+    }
+
