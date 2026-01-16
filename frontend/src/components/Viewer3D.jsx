@@ -15,9 +15,10 @@ export default function Viewer3D({ sessionId, volumeData }) {
     const animationRef = useRef(null);
     const lastFrameTime = useRef(0);
 
-    // Fetch MIP frames when session or modality changes
+    // Fetch MIP frames when segmentation is complete (volumeData exists) or modality changes
     useEffect(() => {
-        if (!sessionId) return;
+        // Only fetch when segmentation is complete (volumeData is populated)
+        if (!sessionId || !volumeData?.dimensions) return;
 
         const fetchMipFrames = async () => {
             setLoading(true);
@@ -41,7 +42,7 @@ export default function Viewer3D({ sessionId, volumeData }) {
         };
 
         fetchMipFrames();
-    }, [sessionId, selectedModality]);
+    }, [sessionId, volumeData, selectedModality]);
 
     // Animation loop
     const animate = useCallback((timestamp) => {
