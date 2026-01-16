@@ -3,6 +3,7 @@ venv/
 env/
 
 # Ignore environment variable files
+*.env
 .env
 
 # Ignore Python bytecode files
@@ -12,7 +13,9 @@ __pycache__/
 *.pyd
 
 # Ignore system files
-.DS_Store
+*.DS_Store
 
 # Ignore node modules
 node_modules/
+uploads/
+results/
