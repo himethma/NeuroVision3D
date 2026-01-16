@@ -44,14 +44,28 @@ def dice_coef(y_true, y_pred, smooth=1.0):
     return total / class_num
 
 
-def class_dice(i, epsilon=1e-6):
-    """Class-specific dice coefficient"""
-    def _dice(y_true, y_pred):
-        y_t = K.flatten(y_true[..., i])
-        y_p = K.flatten(y_pred[..., i])
-        inter = K.sum(K.abs(y_t * y_p))
-        return (2. * inter) / (K.sum(K.square(y_t)) + K.sum(K.square(y_p)) + epsilon)
-    return _dice
+def dice_necrotic(y_true, y_pred, epsilon=1e-6):
+    """Dice coefficient for necrotic class (class 1)"""
+    y_t = K.flatten(y_true[..., 1])
+    y_p = K.flatten(y_pred[..., 1])
+    inter = K.sum(K.abs(y_t * y_p))
+    return (2. * inter) / (K.sum(K.square(y_t)) + K.sum(K.square(y_p)) + epsilon)
+
+
+def dice_edema(y_true, y_pred, epsilon=1e-6):
+    """Dice coefficient for edema class (class 2)"""
+    y_t = K.flatten(y_true[..., 2])
+    y_p = K.flatten(y_pred[..., 2])
+    inter = K.sum(K.abs(y_t * y_p))
+    return (2. * inter) / (K.sum(K.square(y_t)) + K.sum(K.square(y_p)) + epsilon)
+
+
+def dice_enhancing(y_true, y_pred, epsilon=1e-6):
+    """Dice coefficient for enhancing class (class 3)"""
+    y_t = K.flatten(y_true[..., 3])
+    y_p = K.flatten(y_pred[..., 3])
+    inter = K.sum(K.abs(y_t * y_p))
+    return (2. * inter) / (K.sum(K.square(y_t)) + K.sum(K.square(y_p)) + epsilon)
 
 
 def precision(y_true, y_pred):
@@ -90,12 +104,27 @@ def load_model():
         'precision': precision,
         'sensitivity': sensitivity,
         'specificity': specificity,
-        'dice_necrotic': class_dice(1),
-        'dice_edema': class_dice(2),
-        'dice_enhancing': class_dice(3),
+        'dice_necrotic': dice_necrotic,
+        'dice_edema': dice_edema,
+        'dice_enhancing': dice_enhancing,
     }
     
-    _model = keras_load_model(str(model_path), custom_objects=custom_objects)
+    # Load model without compiling to avoid metric deserialization issues
+    # The metrics are only needed for training, not inference
+    try:
+        _model = keras_load_model(str(model_path), custom_objects=custom_objects)
+    except Exception as e:
+        print(f"Loading with custom_objects failed: {e}")
+        print("Attempting to load with compile=False...")
+        _model = keras_load_model(str(model_path), compile=False)
+        # Recompile with our metrics (optional, only needed if you want to evaluate)
+        _model.compile(
+            optimizer='adam',
+            loss='categorical_crossentropy',
+            metrics=[dice_coef, precision, sensitivity, specificity,
+                     dice_necrotic, dice_edema, dice_enhancing]
+        )
+    
     return _model
 
 
