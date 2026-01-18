@@ -142,9 +142,11 @@ async def upload_dicom(files: list[UploadFile] = File(...), background_tasks: Ba
 @app.post("/api/upload/nifti")
 async def upload_nifti(
     flair: UploadFile = File(...),
-    t1ce: UploadFile = File(...)
+    t1ce: UploadFile = File(...),
+    t2: Optional[UploadFile] = File(None),
+    t1: Optional[UploadFile] = File(None)
 ):
-    """Upload NIfTI files (FLAIR and T1ce modalities)"""
+    """Upload NIfTI files (FLAIR, T1ce, and optionally T2 and T1 modalities)"""
     session_id = str(uuid.uuid4())
     session_dir = UPLOAD_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
@@ -161,13 +163,31 @@ async def upload_nifti(
         content = await t1ce.read()
         f.write(content)
     
-    sessions[session_id] = {
+    session_data = {
         "status": "ready",
         "type": "nifti",
         "flair_path": str(flair_path),
         "t1ce_path": str(t1ce_path),
         "message": "NIfTI files uploaded successfully"
     }
+    
+    # Save optional T2 file
+    if t2 is not None:
+        t2_path = session_dir / "t2.nii.gz"
+        with open(t2_path, "wb") as f:
+            content = await t2.read()
+            f.write(content)
+        session_data["t2_path"] = str(t2_path)
+    
+    # Save optional T1 file
+    if t1 is not None:
+        t1_path = session_dir / "t1.nii.gz"
+        with open(t1_path, "wb") as f:
+            content = await t1.read()
+            f.write(content)
+        session_data["t1_path"] = str(t1_path)
+    
+    sessions[session_id] = session_data
     
     return {"session_id": session_id, "status": "ready", "message": "NIfTI files uploaded"}
 

@@ -38,7 +38,47 @@
 .nifti-inputs {
     display: flex;
     flex-direction: column;
+    gap: var(--space-lg);
+}
+
+.modality-section {
+    border-radius: var(--radius-md);
+    padding: var(--space-md);
+    background: var(--bg-secondary);
+}
+
+.modality-section.required {
+    border-left: 3px solid var(--primary);
+}
+
+.modality-section.optional {
+    border-left: 3px solid var(--text-muted);
+    opacity: 0.9;
+}
+
+.section-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin: 0 0 var(--space-sm) 0;
+}
+
+.modality-section.required .section-label {
+    color: var(--primary);
+}
+
+.file-input-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: var(--space-md);
+}
+
+@media (max-width: 600px) {
+    .file-input-row {
+        grid-template-columns: 1fr;
+    }
 }
 
 .file-input-group label:first-child {

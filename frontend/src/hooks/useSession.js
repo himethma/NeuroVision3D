@@ -80,7 +80,7 @@ export function useSession() {
 
             let response;
             if (type === 'nifti' && files.flair && files.t1ce) {
-                response = await uploadNifti(files.flair, files.t1ce);
+                response = await uploadNifti(files.flair, files.t1ce, files.t2 || null, files.t1 || null);
             } else if (type === 'dicom') {
                 response = await uploadDicom(files);
             } else {

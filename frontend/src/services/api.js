@@ -18,10 +18,16 @@ export const uploadDicom = async (files) => {
     });
 };
 
-export const uploadNifti = async (flairFile, t1ceFile) => {
+export const uploadNifti = async (flairFile, t1ceFile, t2File = null, t1File = null) => {
     const formData = new FormData();
     formData.append('flair', flairFile);
     formData.append('t1ce', t1ceFile);
+    if (t2File) {
+        formData.append('t2', t2File);
+    }
+    if (t1File) {
+        formData.append('t1', t1File);
+    }
     return api.post('/upload/nifti', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
     });

@@ -5,7 +5,7 @@ import './FileUpload.css';
 export default function FileUpload({ onUpload, disabled }) {
     const [dragActive, setDragActive] = useState(false);
     const [uploadType, setUploadType] = useState('nifti');
-    const [selectedFiles, setSelectedFiles] = useState({ flair: null, t1ce: null });
+    const [selectedFiles, setSelectedFiles] = useState({ flair: null, t1ce: null, t2: null, t1: null });
     const [dicomFiles, setDicomFiles] = useState([]);
     const [error, setError] = useState('');
 
@@ -26,11 +26,15 @@ export default function FileUpload({ onUpload, disabled }) {
 
         const files = Array.from(e.dataTransfer.files);
         if (uploadType === 'nifti') {
-            // Try to auto-detect FLAIR and T1ce from filenames
+            // Try to auto-detect modalities from filenames
             const flair = files.find(f => f.name.toLowerCase().includes('flair'));
-            const t1ce = files.find(f => f.name.toLowerCase().includes('t1ce'));
+            const t1ce = files.find(f => f.name.toLowerCase().includes('t1ce') || f.name.toLowerCase().includes('t1gd'));
+            const t2 = files.find(f => f.name.toLowerCase().includes('t2') && !f.name.toLowerCase().includes('t2flair'));
+            const t1 = files.find(f => /[_.]t1[_.]/.test(f.name.toLowerCase()) || f.name.toLowerCase().endsWith('_t1.nii') || f.name.toLowerCase().endsWith('_t1.nii.gz'));
             if (flair) setSelectedFiles(prev => ({ ...prev, flair }));
             if (t1ce) setSelectedFiles(prev => ({ ...prev, t1ce }));
+            if (t2) setSelectedFiles(prev => ({ ...prev, t2 }));
+            if (t1) setSelectedFiles(prev => ({ ...prev, t1 }));
         } else {
             setDicomFiles(files);
         }
@@ -100,57 +104,121 @@ export default function FileUpload({ onUpload, disabled }) {
 
             {uploadType === 'nifti' ? (
                 <div className="nifti-inputs">
-                    <div className="file-input-group">
-                        <label>FLAIR Volume</label>
-                        <div
-                            className={`file-drop-zone ${selectedFiles.flair ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
-                            onDragEnter={handleDrag}
-                            onDragLeave={handleDrag}
-                            onDragOver={handleDrag}
-                            onDrop={handleDrop}
-                        >
-                            <input
-                                type="file"
-                                accept=".nii,.nii.gz"
-                                onChange={handleFileSelect('flair')}
-                                id="flair-input"
-                                disabled={disabled}
-                            />
-                            <label htmlFor="flair-input" className="drop-label">
-                                <FileUp size={24} />
-                                {selectedFiles.flair ? (
-                                    <span className="file-name">{selectedFiles.flair.name}</span>
-                                ) : (
-                                    <span>Drop FLAIR file or click to browse</span>
-                                )}
-                            </label>
+                    <div className="modality-section required">
+                        <h4 className="section-label">Required Modalities</h4>
+                        <div className="file-input-row">
+                            <div className="file-input-group">
+                                <label>FLAIR Volume</label>
+                                <div
+                                    className={`file-drop-zone ${selectedFiles.flair ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".nii,.nii.gz"
+                                        onChange={handleFileSelect('flair')}
+                                        id="flair-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="flair-input" className="drop-label">
+                                        <FileUp size={24} />
+                                        {selectedFiles.flair ? (
+                                            <span className="file-name">{selectedFiles.flair.name}</span>
+                                        ) : (
+                                            <span>Drop FLAIR file or click to browse</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div className="file-input-group">
+                                <label>T1ce Volume</label>
+                                <div
+                                    className={`file-drop-zone ${selectedFiles.t1ce ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".nii,.nii.gz"
+                                        onChange={handleFileSelect('t1ce')}
+                                        id="t1ce-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="t1ce-input" className="drop-label">
+                                        <FileUp size={24} />
+                                        {selectedFiles.t1ce ? (
+                                            <span className="file-name">{selectedFiles.t1ce.name}</span>
+                                        ) : (
+                                            <span>Drop T1ce file or click to browse</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <div className="file-input-group">
-                        <label>T1ce Volume</label>
-                        <div
-                            className={`file-drop-zone ${selectedFiles.t1ce ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
-                            onDragEnter={handleDrag}
-                            onDragLeave={handleDrag}
-                            onDragOver={handleDrag}
-                            onDrop={handleDrop}
-                        >
-                            <input
-                                type="file"
-                                accept=".nii,.nii.gz"
-                                onChange={handleFileSelect('t1ce')}
-                                id="t1ce-input"
-                                disabled={disabled}
-                            />
-                            <label htmlFor="t1ce-input" className="drop-label">
-                                <FileUp size={24} />
-                                {selectedFiles.t1ce ? (
-                                    <span className="file-name">{selectedFiles.t1ce.name}</span>
-                                ) : (
-                                    <span>Drop T1ce file or click to browse</span>
-                                )}
-                            </label>
+                    <div className="modality-section optional">
+                        <h4 className="section-label">Optional Modalities</h4>
+                        <div className="file-input-row">
+                            <div className="file-input-group">
+                                <label>T2 Volume</label>
+                                <div
+                                    className={`file-drop-zone ${selectedFiles.t2 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".nii,.nii.gz"
+                                        onChange={handleFileSelect('t2')}
+                                        id="t2-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="t2-input" className="drop-label">
+                                        <FileUp size={20} />
+                                        {selectedFiles.t2 ? (
+                                            <span className="file-name">{selectedFiles.t2.name}</span>
+                                        ) : (
+                                            <span>Drop T2 file (optional)</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div className="file-input-group">
+                                <label>T1 Volume</label>
+                                <div
+                                    className={`file-drop-zone ${selectedFiles.t1 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".nii,.nii.gz"
+                                        onChange={handleFileSelect('t1')}
+                                        id="t1-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="t1-input" className="drop-label">
+                                        <FileUp size={20} />
+                                        {selectedFiles.t1 ? (
+                                            <span className="file-name">{selectedFiles.t1.name}</span>
+                                        ) : (
+                                            <span>Drop T1 file (optional)</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -201,7 +269,7 @@ export default function FileUpload({ onUpload, disabled }) {
 
             <p className="upload-hint text-muted">
                 {uploadType === 'nifti'
-                    ? 'Upload FLAIR and T1ce modalities from BRaTS-format scans (.nii or .nii.gz)'
+                    ? 'Upload FLAIR and T1ce (required), plus T2 and T1 (optional) modalities (.nii or .nii.gz)'
                     : 'Upload all DICOM files from a single MRI series. They will be converted to NIfTI format.'
                 }
             </p>

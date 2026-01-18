@@ -302,9 +302,23 @@ async def get_volume_texture_data(
         
         t1ce_nii = nib.load(session["t1ce_path"])
         t1ce = t1ce_nii.get_fdata()
+        
+        # Load optional T2 modality
+        t2 = None
+        if "t2_path" in session:
+            t2_nii = nib.load(session["t2_path"])
+            t2 = t2_nii.get_fdata()
+        
+        # Load optional T1 modality
+        t1 = None
+        if "t1_path" in session:
+            t1_nii = nib.load(session["t1_path"])
+            t1 = t1_nii.get_fdata()
     else:
         flair = np.zeros_like(mask, dtype=np.float32)
         t1ce = np.zeros_like(mask, dtype=np.float32)
+        t2 = None
+        t1 = None
     
     # Calculate downsample factors
     factors = [max(1, s // target_size) for s in mask.shape]
@@ -313,6 +327,14 @@ async def get_volume_texture_data(
     mask_ds = mask[::factors[0], ::factors[1], ::factors[2]]
     flair_ds = flair[::factors[0], ::factors[1], ::factors[2]]
     t1ce_ds = t1ce[::factors[0], ::factors[1], ::factors[2]]
+    
+    t2_ds = None
+    if t2 is not None:
+        t2_ds = t2[::factors[0], ::factors[1], ::factors[2]]
+    
+    t1_ds = None
+    if t1 is not None:
+        t1_ds = t1[::factors[0], ::factors[1], ::factors[2]]
     
     # Get actual dimensions after downsampling
     dims = list(mask_ds.shape)
@@ -339,7 +361,7 @@ async def get_volume_texture_data(
     t1ce_b64 = base64.b64encode(t1ce_bytes).decode('ascii')
     mask_b64 = base64.b64encode(mask_bytes).decode('ascii')
     
-    return {
+    result = {
         "dimensions": dims,
         "original_dimensions": list(mask.shape),
         "flair_data": flair_b64,
@@ -351,8 +373,25 @@ async def get_volume_texture_data(
             "1": {"name": "Necrotic/Core", "color": [255, 0, 0]},
             "2": {"name": "Edema", "color": [0, 255, 0]},
             "3": {"name": "Enhancing", "color": [255, 255, 0]}
-        }
+        },
+        "available_modalities": ["flair", "t1ce"]
     }
+    
+    # Add T2 data if available
+    if t2_ds is not None:
+        t2_norm = normalize_to_uint8(t2_ds)
+        t2_bytes = t2_norm.flatten(order='F').tobytes()
+        result["t2_data"] = base64.b64encode(t2_bytes).decode('ascii')
+        result["available_modalities"].append("t2")
+    
+    # Add T1 data if available
+    if t1_ds is not None:
+        t1_norm = normalize_to_uint8(t1_ds)
+        t1_bytes = t1_norm.flatten(order='F').tobytes()
+        result["t1_data"] = base64.b64encode(t1_bytes).decode('ascii')
+        result["available_modalities"].append("t1")
+    
+    return result
 
 
 async def get_mip_projections(

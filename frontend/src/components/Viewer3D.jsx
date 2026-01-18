@@ -145,10 +145,24 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
 
         const [width, height, depth] = volumeData.dimensions;
 
-        // Decode base64 data
-        const modalityData = selectedModality === 'flair'
-            ? volumeData.flair_data
-            : volumeData.t1ce_data;
+        // Decode base64 data based on selected modality
+        let modalityData;
+        switch (selectedModality) {
+            case 'flair':
+                modalityData = volumeData.flair_data;
+                break;
+            case 't1ce':
+                modalityData = volumeData.t1ce_data;
+                break;
+            case 't2':
+                modalityData = volumeData.t2_data || volumeData.flair_data;
+                break;
+            case 't1':
+                modalityData = volumeData.t1_data || volumeData.flair_data;
+                break;
+            default:
+                modalityData = volumeData.flair_data;
+        }
 
         const volumeBytes = Uint8Array.from(atob(modalityData), c => c.charCodeAt(0));
         const maskBytes = Uint8Array.from(atob(volumeData.mask_data), c => c.charCodeAt(0));
@@ -320,6 +334,24 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                     >
                         T1ce
                     </button>
+                    {volumeData?.available_modalities?.includes('t2') && (
+                        <button
+                            className={`modality-btn ${selectedModality === 't2' ? 'active' : ''}`}
+                            onClick={() => setSelectedModality('t2')}
+                            disabled={loading}
+                        >
+                            T2
+                        </button>
+                    )}
+                    {volumeData?.available_modalities?.includes('t1') && (
+                        <button
+                            className={`modality-btn ${selectedModality === 't1' ? 'active' : ''}`}
+                            onClick={() => setSelectedModality('t1')}
+                            disabled={loading}
+                        >
+                            T1
+                        </button>
+                    )}
                 </div>
             </div>
 
