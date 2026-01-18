@@ -1,75 +1,281 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Box, RotateCcw, Pause, Play, Loader } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import { Box, RotateCcw, Pause, Play, Loader, ZoomIn, ZoomOut } from 'lucide-react';
 import './Viewer3D.css';
 
 // API base URL
 const API_BASE = 'http://localhost:8000';
 
-export default function Viewer3D({ sessionId, volumeData }) {
+// Vertex shader for MIP rendering
+const vertexShader = `
+varying vec3 vOrigin;
+varying vec3 vDirection;
+
+void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vOrigin = vec3(inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+    vDirection = position - vOrigin;
+    gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+// Fragment shader for Maximum Intensity Projection
+const fragmentShader = `
+precision highp float;
+precision highp sampler3D;
+
+uniform sampler3D volumeTexture;
+uniform sampler3D maskTexture;
+uniform vec3 volumeSize;
+uniform float brightness;
+uniform float contrast;
+
+varying vec3 vOrigin;
+varying vec3 vDirection;
+
+// Tumor colors (RGB normalized)
+const vec3 necroticColor = vec3(1.0, 0.0, 0.0);    // Red
+const vec3 edemaColor = vec3(0.0, 1.0, 0.0);       // Green
+const vec3 enhancingColor = vec3(1.0, 1.0, 0.0);   // Yellow
+
+vec2 intersectBox(vec3 orig, vec3 dir) {
+    const vec3 boxMin = vec3(-0.5);
+    const vec3 boxMax = vec3(0.5);
+    vec3 invDir = 1.0 / dir;
+    vec3 tMin = (boxMin - orig) * invDir;
+    vec3 tMax = (boxMax - orig) * invDir;
+    vec3 t1 = min(tMin, tMax);
+    vec3 t2 = max(tMin, tMax);
+    float tNear = max(max(t1.x, t1.y), t1.z);
+    float tFar = min(min(t2.x, t2.y), t2.z);
+    return vec2(tNear, tFar);
+}
+
+void main() {
+    vec3 rayDir = normalize(vDirection);
+    vec2 bounds = intersectBox(vOrigin, rayDir);
+    
+    if (bounds.x > bounds.y) {
+        discard;
+    }
+    
+    bounds.x = max(bounds.x, 0.0);
+    
+    // Ray marching parameters
+    float stepSize = 1.0 / 256.0;
+    float maxIntensity = 0.0;
+    vec3 maxColor = vec3(0.0);
+    float tumorIntensity = 0.0;
+    vec3 tumorColor = vec3(0.0);
+    
+    // Ray march through volume
+    for (float t = bounds.x; t < bounds.y; t += stepSize) {
+        vec3 pos = vOrigin + rayDir * t;
+        vec3 texCoord = pos + 0.5; // Convert from [-0.5, 0.5] to [0, 1]
+        
+        // Sample intensity from volume texture
+        float intensity = texture(volumeTexture, texCoord).r;
+        
+        // Sample mask value
+        float maskValue = texture(maskTexture, texCoord).r * 255.0;
+        
+        // Check for tumor regions - these get priority in MIP
+        if (maskValue > 0.5 && maskValue < 1.5) {
+            // Necrotic/Core (mask = 1)
+            if (intensity > tumorIntensity * 0.5 || tumorIntensity == 0.0) {
+                tumorIntensity = max(tumorIntensity, intensity);
+                tumorColor = necroticColor;
+            }
+        } else if (maskValue > 1.5 && maskValue < 2.5) {
+            // Edema (mask = 2)
+            if (intensity > tumorIntensity * 0.3 || tumorIntensity == 0.0) {
+                tumorIntensity = max(tumorIntensity, intensity);
+                tumorColor = edemaColor;
+            }
+        } else if (maskValue > 2.5 && maskValue < 3.5) {
+            // Enhancing (mask = 3)
+            if (intensity > tumorIntensity * 0.5 || tumorIntensity == 0.0) {
+                tumorIntensity = max(tumorIntensity, intensity);
+                tumorColor = enhancingColor;
+            }
+        }
+        
+        // Track maximum intensity for brain tissue
+        if (intensity > maxIntensity) {
+            maxIntensity = intensity;
+            maxColor = vec3(intensity); // Grayscale for brain
+        }
+    }
+    
+    // Blend tumor color with brain tissue
+    vec3 finalColor;
+    float alpha = 1.0;
+    
+    if (tumorIntensity > 0.05) {
+        // Show tumor with full saturation, blended with intensity
+        float tumorAlpha = clamp(tumorIntensity * 2.0, 0.5, 1.0);
+        finalColor = mix(maxColor, tumorColor, tumorAlpha);
+    } else {
+        finalColor = maxColor;
+    }
+    
+    // Apply brightness and contrast
+    finalColor = (finalColor - 0.5) * contrast + 0.5 + brightness;
+    finalColor = clamp(finalColor, 0.0, 1.0);
+    
+    // Discard very dark pixels for cleaner look
+    if (maxIntensity < 0.05 && tumorIntensity < 0.05) {
+        discard;
+    }
+    
+    gl_FragColor = vec4(finalColor, alpha);
+}
+`;
+
+// Volume rendering component
+function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
+    const meshRef = useRef();
+    const { camera } = useThree();
+
+    // Create 3D textures from volume data
+    const { volumeTexture, maskTexture, uniforms } = useMemo(() => {
+        if (!volumeData) return { volumeTexture: null, maskTexture: null, uniforms: null };
+
+        const [width, height, depth] = volumeData.dimensions;
+
+        // Decode base64 data
+        const modalityData = selectedModality === 'flair'
+            ? volumeData.flair_data
+            : volumeData.t1ce_data;
+
+        const volumeBytes = Uint8Array.from(atob(modalityData), c => c.charCodeAt(0));
+        const maskBytes = Uint8Array.from(atob(volumeData.mask_data), c => c.charCodeAt(0));
+
+        // Create 3D texture for volume
+        const volTexture = new THREE.Data3DTexture(volumeBytes, width, height, depth);
+        volTexture.format = THREE.RedFormat;
+        volTexture.type = THREE.UnsignedByteType;
+        volTexture.minFilter = THREE.LinearFilter;
+        volTexture.magFilter = THREE.LinearFilter;
+        volTexture.wrapS = THREE.ClampToEdgeWrapping;
+        volTexture.wrapT = THREE.ClampToEdgeWrapping;
+        volTexture.wrapR = THREE.ClampToEdgeWrapping;
+        volTexture.needsUpdate = true;
+
+        // Create 3D texture for mask
+        const mskTexture = new THREE.Data3DTexture(maskBytes, width, height, depth);
+        mskTexture.format = THREE.RedFormat;
+        mskTexture.type = THREE.UnsignedByteType;
+        mskTexture.minFilter = THREE.NearestFilter;
+        mskTexture.magFilter = THREE.NearestFilter;
+        mskTexture.wrapS = THREE.ClampToEdgeWrapping;
+        mskTexture.wrapT = THREE.ClampToEdgeWrapping;
+        mskTexture.wrapR = THREE.ClampToEdgeWrapping;
+        mskTexture.needsUpdate = true;
+
+        const shaderUniforms = {
+            volumeTexture: { value: volTexture },
+            maskTexture: { value: mskTexture },
+            volumeSize: { value: new THREE.Vector3(width, height, depth) },
+            brightness: { value: 0.0 },
+            contrast: { value: 1.2 }
+        };
+
+        return {
+            volumeTexture: volTexture,
+            maskTexture: mskTexture,
+            uniforms: shaderUniforms
+        };
+    }, [volumeData, selectedModality]);
+
+    // Auto-rotation animation
+    useFrame((state, delta) => {
+        if (meshRef.current && autoRotate) {
+            meshRef.current.rotation.y += delta * 0.5;
+        }
+    });
+
+    // Set initial camera position
+    useEffect(() => {
+        camera.position.set(0, 0, 2);
+        camera.lookAt(0, 0, 0);
+    }, [camera]);
+
+    if (!uniforms) return null;
+
+    return (
+        <mesh ref={meshRef}>
+            <boxGeometry args={[1, 1, 1]} />
+            <shaderMaterial
+                vertexShader={vertexShader}
+                fragmentShader={fragmentShader}
+                uniforms={uniforms}
+                side={THREE.BackSide}
+                transparent={true}
+            />
+        </mesh>
+    );
+}
+
+// Controls component to handle orbit controls
+function Controls({ autoRotate, controlsRef }) {
+    return (
+        <OrbitControls
+            ref={controlsRef}
+            enablePan={false}
+            enableZoom={true}
+            minDistance={1}
+            maxDistance={4}
+            autoRotate={false} // We handle rotation manually for consistency
+        />
+    );
+}
+
+export default function Viewer3D({ sessionId, volumeData: segmentationComplete }) {
     const [selectedModality, setSelectedModality] = useState('flair');
     const [autoRotate, setAutoRotate] = useState(true);
-    const [mipFrames, setMipFrames] = useState([]);
-    const [currentFrame, setCurrentFrame] = useState(0);
+    const [volumeData, setVolumeData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const animationRef = useRef(null);
-    const lastFrameTime = useRef(0);
+    const controlsRef = useRef();
 
-    // Fetch MIP frames when segmentation is complete (volumeData exists) or modality changes
+    // Fetch volume texture data when segmentation is complete
     useEffect(() => {
-        // Only fetch when segmentation is complete (volumeData is populated)
-        if (!sessionId || !volumeData?.dimensions) return;
+        if (!sessionId || !segmentationComplete?.dimensions) return;
 
-        const fetchMipFrames = async () => {
+        const fetchVolumeData = async () => {
             setLoading(true);
             setError(null);
             try {
                 const response = await fetch(
-                    `${API_BASE}/api/visualize/${sessionId}/mip?modality=${selectedModality}&frames=24`
+                    `${API_BASE}/api/visualize/${sessionId}/volume-texture?size=128`
                 );
                 if (!response.ok) {
-                    throw new Error('Failed to load 3D visualization');
+                    throw new Error('Failed to load 3D visualization data');
                 }
                 const data = await response.json();
-                setMipFrames(data.frames || []);
-                setCurrentFrame(0);
+                setVolumeData(data);
             } catch (err) {
                 setError(err.message);
-                setMipFrames([]);
+                setVolumeData(null);
             } finally {
                 setLoading(false);
             }
         };
 
-        fetchMipFrames();
-    }, [sessionId, volumeData, selectedModality]);
+        fetchVolumeData();
+    }, [sessionId, segmentationComplete]);
 
-    // Animation loop
-    const animate = useCallback((timestamp) => {
-        if (!autoRotate || mipFrames.length === 0) return;
-
-        // Control animation speed (about 100ms per frame = 10 fps)
-        if (timestamp - lastFrameTime.current > 100) {
-            setCurrentFrame(prev => (prev + 1) % mipFrames.length);
-            lastFrameTime.current = timestamp;
+    const handleReset = useCallback(() => {
+        if (controlsRef.current) {
+            controlsRef.current.reset();
         }
+        setAutoRotate(true);
+    }, []);
 
-        animationRef.current = requestAnimationFrame(animate);
-    }, [autoRotate, mipFrames.length]);
-
-    useEffect(() => {
-        if (autoRotate && mipFrames.length > 0) {
-            animationRef.current = requestAnimationFrame(animate);
-        }
-        return () => {
-            if (animationRef.current) {
-                cancelAnimationFrame(animationRef.current);
-            }
-        };
-    }, [autoRotate, mipFrames.length, animate]);
-
-    const hasData = mipFrames.length > 0;
-    const currentImage = hasData ? mipFrames[currentFrame]?.image : null;
+    const hasData = volumeData !== null;
 
     return (
         <div className="card viewer-3d">
@@ -87,12 +293,9 @@ export default function Viewer3D({ sessionId, volumeData }) {
                         {autoRotate ? <Pause size={18} /> : <Play size={18} />}
                     </button>
                     <button
-                        className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
-                        onClick={() => {
-                            setCurrentFrame(0);
-                            setAutoRotate(true);
-                        }}
-                        title="Reset rotation"
+                        className="btn btn-icon"
+                        onClick={handleReset}
+                        title="Reset view"
                     >
                         <RotateCcw size={18} />
                     </button>
@@ -139,12 +342,12 @@ export default function Viewer3D({ sessionId, volumeData }) {
                 </div>
             </div>
 
-            {/* MIP Display Canvas */}
-            <div className="canvas-container mip-container">
+            {/* Three.js Canvas */}
+            <div className="canvas-container threejs-container">
                 {loading ? (
                     <div className="loading-state">
                         <Loader size={48} className="spin" />
-                        <p>Generating 3D visualization...</p>
+                        <p>Loading 3D volume data...</p>
                         <span className="text-muted">This may take a moment</span>
                     </div>
                 ) : error ? (
@@ -153,17 +356,20 @@ export default function Viewer3D({ sessionId, volumeData }) {
                         <p>Error loading visualization</p>
                         <span className="text-muted">{error}</span>
                     </div>
-                ) : hasData && currentImage ? (
-                    <div className="mip-display">
-                        <img
-                            src={`data:image/png;base64,${currentImage}`}
-                            alt={`Brain MIP - Frame ${currentFrame + 1}`}
-                            className="mip-image"
+                ) : hasData ? (
+                    <Canvas
+                        camera={{ position: [0, 0, 2], fov: 50 }}
+                        gl={{ antialias: true, alpha: true }}
+                        style={{ background: 'linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%)' }}
+                    >
+                        <ambientLight intensity={0.5} />
+                        <VolumeRenderer
+                            volumeData={volumeData}
+                            selectedModality={selectedModality}
+                            autoRotate={autoRotate}
                         />
-                        <div className="frame-indicator">
-                            {currentFrame + 1} / {mipFrames.length}
-                        </div>
-                    </div>
+                        <Controls autoRotate={autoRotate} controlsRef={controlsRef} />
+                    </Canvas>
                 ) : (
                     <div className="empty-canvas">
                         <Box size={48} />
@@ -174,8 +380,8 @@ export default function Viewer3D({ sessionId, volumeData }) {
             </div>
 
             <div className="controls-hint">
-                <span>🧠 Maximum Intensity Projection (MIP)</span>
-                <span>🔄 {autoRotate ? 'Auto-rotating' : 'Paused'}</span>
+                <span>🖱️ Drag to rotate • Scroll to zoom</span>
+                <span>🔄 {autoRotate ? 'Auto-rotating' : 'Manual control'}</span>
             </div>
         </div>
     );

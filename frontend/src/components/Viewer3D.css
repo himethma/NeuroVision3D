@@ -186,12 +186,26 @@
     }
 }
 
-/* MIP Display Styles */
 .mip-container {
     display: flex;
     align-items: center;
     justify-content: center;
     position: relative;
+}
+
+/* Three.js Container */
+.threejs-container {
+    cursor: grab;
+}
+
+.threejs-container:active {
+    cursor: grabbing;
+}
+
+.threejs-container canvas {
+    width: 100% !important;
+    height: 100% !important;
+    outline: none;
 }
 
 .mip-display {

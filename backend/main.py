@@ -255,6 +255,27 @@ async def get_volume_data(session_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/visualize/{session_id}/volume-texture")
+async def get_volume_texture(session_id: str, size: int = 128):
+    """Get volume data optimized for WebGL 3D textures"""
+    from services.visualization import get_volume_texture_data
+    
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    session = sessions[session_id]
+    if session["status"] != "segmentation_complete":
+        raise HTTPException(status_code=400, detail="Segmentation not complete")
+    
+    try:
+        texture_data = await get_volume_texture_data(
+            session_id, sessions, RESULTS_DIR, target_size=min(size, 256)
+        )
+        return texture_data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/api/visualize/{session_id}/mip")
 async def get_mip_frames(session_id: str, modality: str = "flair", frames: int = 24):
     """Get Maximum Intensity Projection frames for 3D animation"""

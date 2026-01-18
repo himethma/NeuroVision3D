@@ -266,6 +266,95 @@ async def get_tumor_slices_for_llm(
     return images
 
 
+async def get_volume_texture_data(
+    session_id: str,
+    sessions: dict,
+    results_dir: Path,
+    target_size: int = 128
+) -> Dict[str, Any]:
+    """
+    Get volume data optimized for WebGL 3D texture creation.
+    Returns base64-encoded raw bytes for both modalities and mask.
+    
+    Args:
+        session_id: Session identifier
+        sessions: Session storage dict
+        results_dir: Path to results directory
+        target_size: Maximum dimension size (will downsample if larger)
+    
+    Returns:
+        Dictionary with base64-encoded volume data and metadata
+    """
+    session = sessions[session_id]
+    mask_path = session.get("mask_path")
+    
+    if not mask_path or not Path(mask_path).exists():
+        raise FileNotFoundError("Segmentation mask not found")
+    
+    # Load mask
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+    
+    # Load modalities
+    if session["type"] == "nifti":
+        flair_nii = nib.load(session["flair_path"])
+        flair = flair_nii.get_fdata()
+        
+        t1ce_nii = nib.load(session["t1ce_path"])
+        t1ce = t1ce_nii.get_fdata()
+    else:
+        flair = np.zeros_like(mask, dtype=np.float32)
+        t1ce = np.zeros_like(mask, dtype=np.float32)
+    
+    # Calculate downsample factors
+    factors = [max(1, s // target_size) for s in mask.shape]
+    
+    # Downsample volumes
+    mask_ds = mask[::factors[0], ::factors[1], ::factors[2]]
+    flair_ds = flair[::factors[0], ::factors[1], ::factors[2]]
+    t1ce_ds = t1ce[::factors[0], ::factors[1], ::factors[2]]
+    
+    # Get actual dimensions after downsampling
+    dims = list(mask_ds.shape)
+    
+    # Normalize modalities to 0-255 range
+    def normalize_to_uint8(vol):
+        vol_norm = vol.copy().astype(np.float32)
+        if vol_norm.max() > 0:
+            vol_norm = (vol_norm / vol_norm.max() * 255)
+        return vol_norm.astype(np.uint8)
+    
+    flair_norm = normalize_to_uint8(flair_ds)
+    t1ce_norm = normalize_to_uint8(t1ce_ds)
+    mask_norm = mask_ds.astype(np.uint8)  # Already 0-3 range
+    
+    # Convert to bytes in Fortran order (column-major) for WebGL
+    # WebGL expects data in x, y, z order
+    flair_bytes = flair_norm.flatten(order='F').tobytes()
+    t1ce_bytes = t1ce_norm.flatten(order='F').tobytes()
+    mask_bytes = mask_norm.flatten(order='F').tobytes()
+    
+    # Encode as base64
+    flair_b64 = base64.b64encode(flair_bytes).decode('ascii')
+    t1ce_b64 = base64.b64encode(t1ce_bytes).decode('ascii')
+    mask_b64 = base64.b64encode(mask_bytes).decode('ascii')
+    
+    return {
+        "dimensions": dims,
+        "original_dimensions": list(mask.shape),
+        "flair_data": flair_b64,
+        "t1ce_data": t1ce_b64,
+        "mask_data": mask_b64,
+        "data_format": "uint8",
+        "data_order": "fortran",  # Column-major order
+        "tumor_colors": {
+            "1": {"name": "Necrotic/Core", "color": [255, 0, 0]},
+            "2": {"name": "Edema", "color": [0, 255, 0]},
+            "3": {"name": "Enhancing", "color": [255, 255, 0]}
+        }
+    }
+
+
 async def get_mip_projections(
     session_id: str,
     sessions: dict,
