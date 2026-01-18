@@ -138,10 +138,19 @@ void main() {
 function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
     const meshRef = useRef();
     const { camera } = useThree();
+    const texturesRef = useRef({ volume: null, mask: null });
 
     // Create 3D textures from volume data
     const { volumeTexture, maskTexture, uniforms } = useMemo(() => {
         if (!volumeData) return { volumeTexture: null, maskTexture: null, uniforms: null };
+
+        // Dispose of old textures
+        if (texturesRef.current.volume) {
+            texturesRef.current.volume.dispose();
+        }
+        if (texturesRef.current.mask) {
+            texturesRef.current.mask.dispose();
+        }
 
         const [width, height, depth] = volumeData.dimensions;
 
@@ -189,6 +198,10 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
         mskTexture.wrapR = THREE.ClampToEdgeWrapping;
         mskTexture.needsUpdate = true;
 
+        // Store references for cleanup
+        texturesRef.current.volume = volTexture;
+        texturesRef.current.mask = mskTexture;
+
         const shaderUniforms = {
             volumeTexture: { value: volTexture },
             maskTexture: { value: mskTexture },
@@ -203,6 +216,18 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
             uniforms: shaderUniforms
         };
     }, [volumeData, selectedModality]);
+
+    // Cleanup textures on unmount
+    useEffect(() => {
+        return () => {
+            if (texturesRef.current.volume) {
+                texturesRef.current.volume.dispose();
+            }
+            if (texturesRef.current.mask) {
+                texturesRef.current.mask.dispose();
+            }
+        };
+    }, []);
 
     // Auto-rotation animation
     useFrame((state, delta) => {
@@ -220,7 +245,7 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
     if (!uniforms) return null;
 
     return (
-        <mesh ref={meshRef}>
+        <mesh ref={meshRef} key={`volume-${selectedModality}`}>
             <boxGeometry args={[1, 1, 1]} />
             <shaderMaterial
                 vertexShader={vertexShader}
