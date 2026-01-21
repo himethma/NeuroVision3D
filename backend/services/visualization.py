@@ -32,18 +32,20 @@ async def get_volume_for_visualization(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    # Load both modalities
+    # Load both modalities (works for both nifti and dicom types now)
     flair = None
     t1ce = None
     
-    if session["type"] == "nifti":
+    if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
-        
+    else:
+        flair = np.zeros_like(mask, dtype=np.float32)
+    
+    if "t1ce_path" in session and Path(session["t1ce_path"]).exists():
         t1ce_nii = nib.load(session["t1ce_path"])
         t1ce = t1ce_nii.get_fdata()
     else:
-        flair = np.zeros_like(mask, dtype=np.float32)
         t1ce = np.zeros_like(mask, dtype=np.float32)
     
     # Downsample for web visualization (max 64^3 for performance)
@@ -122,7 +124,8 @@ async def get_orthogonal_slices(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    if session["type"] == "nifti":
+    # Load modality (works for both nifti and dicom types now)
+    if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
     else:
@@ -204,7 +207,8 @@ async def get_tumor_slices_for_llm(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    if session["type"] == "nifti":
+    # Load modality (works for both nifti and dicom types now)
+    if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
     else:
@@ -295,30 +299,30 @@ async def get_volume_texture_data(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    # Load modalities
-    if session["type"] == "nifti":
+    # Load modalities (works for both nifti and dicom types now)
+    if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
-        
-        t1ce_nii = nib.load(session["t1ce_path"])
-        t1ce = t1ce_nii.get_fdata()
-        
-        # Load optional T2 modality
-        t2 = None
-        if "t2_path" in session:
-            t2_nii = nib.load(session["t2_path"])
-            t2 = t2_nii.get_fdata()
-        
-        # Load optional T1 modality
-        t1 = None
-        if "t1_path" in session:
-            t1_nii = nib.load(session["t1_path"])
-            t1 = t1_nii.get_fdata()
     else:
         flair = np.zeros_like(mask, dtype=np.float32)
+    
+    if "t1ce_path" in session and Path(session["t1ce_path"]).exists():
+        t1ce_nii = nib.load(session["t1ce_path"])
+        t1ce = t1ce_nii.get_fdata()
+    else:
         t1ce = np.zeros_like(mask, dtype=np.float32)
-        t2 = None
-        t1 = None
+    
+    # Load optional T2 modality
+    t2 = None
+    if "t2_path" in session and Path(session["t2_path"]).exists():
+        t2_nii = nib.load(session["t2_path"])
+        t2 = t2_nii.get_fdata()
+    
+    # Load optional T1 modality
+    t1 = None
+    if "t1_path" in session and Path(session["t1_path"]).exists():
+        t1_nii = nib.load(session["t1_path"])
+        t1 = t1_nii.get_fdata()
     
     # Calculate downsample factors
     factors = [max(1, s // target_size) for s in mask.shape]
@@ -425,12 +429,14 @@ async def get_mip_projections(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
     
-    # Load selected modality
-    if session["type"] == "nifti":
-        if selected_modality == "flair":
-            vol_nii = nib.load(session["flair_path"])
-        else:
-            vol_nii = nib.load(session["t1ce_path"])
+    # Load selected modality (works for both nifti and dicom types now)
+    modality_key = f"{selected_modality}_path"
+    if modality_key in session and Path(session[modality_key]).exists():
+        vol_nii = nib.load(session[modality_key])
+        volume = vol_nii.get_fdata()
+    elif "flair_path" in session and Path(session["flair_path"]).exists():
+        # Fallback to flair if requested modality not available
+        vol_nii = nib.load(session["flair_path"])
         volume = vol_nii.get_fdata()
     else:
         volume = np.zeros_like(mask, dtype=np.float32)
