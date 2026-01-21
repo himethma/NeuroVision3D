@@ -10,9 +10,25 @@ const api = axios.create({
 });
 
 // Upload endpoints
-export const uploadDicom = async (files) => {
+export const uploadDicom = async (dicomFiles) => {
     const formData = new FormData();
-    files.forEach(file => formData.append('files', file));
+
+    // Add FLAIR files (required)
+    dicomFiles.flair.forEach(file => formData.append('flair_files', file));
+
+    // Add T1ce files (required)
+    dicomFiles.t1ce.forEach(file => formData.append('t1ce_files', file));
+
+    // Add optional T2 files
+    if (dicomFiles.t2 && dicomFiles.t2.length > 0) {
+        dicomFiles.t2.forEach(file => formData.append('t2_files', file));
+    }
+
+    // Add optional T1 files
+    if (dicomFiles.t1 && dicomFiles.t1.length > 0) {
+        dicomFiles.t1.forEach(file => formData.append('t1_files', file));
+    }
+
     return api.post('/upload/dicom', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
     });

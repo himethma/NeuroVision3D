@@ -279,18 +279,12 @@ async def run_segmentation_task(
         session_results = results_dir / session_id
         session_results.mkdir(parents=True, exist_ok=True)
         
-        # Get file paths
-        if session["type"] == "nifti":
-            flair_path = session["flair_path"]
-            t1ce_path = session["t1ce_path"]
-        else:
-            # For DICOM, we need to find the converted files
-            # This assumes dcm2niix created appropriately named files
-            nifti_path = session.get("nifti_path")
-            # For single DICOM series, we might need to handle differently
-            # This is a simplified version
-            flair_path = nifti_path
-            t1ce_path = nifti_path
+        # Get file paths - both NIfTI and DICOM now store per-modality paths
+        flair_path = session.get("flair_path")
+        t1ce_path = session.get("t1ce_path")
+        
+        if not flair_path or not t1ce_path:
+            raise Exception("Missing required modality paths (flair_path and t1ce_path)")
         
         sessions[session_id]["message"] = "Preprocessing input volume..."
         sessions[session_id]["progress"] = 10

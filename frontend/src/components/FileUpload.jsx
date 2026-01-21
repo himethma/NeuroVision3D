@@ -6,7 +6,7 @@ export default function FileUpload({ onUpload, disabled }) {
     const [dragActive, setDragActive] = useState(false);
     const [uploadType, setUploadType] = useState('nifti');
     const [selectedFiles, setSelectedFiles] = useState({ flair: null, t1ce: null, t2: null, t1: null });
-    const [dicomFiles, setDicomFiles] = useState([]);
+    const [dicomFiles, setDicomFiles] = useState({ flair: [], t1ce: [], t2: [], t1: [] });
     const [error, setError] = useState('');
 
     const handleDrag = useCallback((e) => {
@@ -40,13 +40,13 @@ export default function FileUpload({ onUpload, disabled }) {
         }
     }, [uploadType]);
 
-    const handleFileSelect = (type) => (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            if (type === 'dicom') {
-                setDicomFiles(Array.from(e.target.files));
+    const handleFileSelect = (type, isDicom = false) => (e) => {
+        const files = Array.from(e.target.files);
+        if (files.length > 0) {
+            if (isDicom) {
+                setDicomFiles(prev => ({ ...prev, [type]: files }));
             } else {
-                setSelectedFiles(prev => ({ ...prev, [type]: file }));
+                setSelectedFiles(prev => ({ ...prev, [type]: files[0] }));
             }
             setError('');
         }
@@ -63,8 +63,8 @@ export default function FileUpload({ onUpload, disabled }) {
                 }
                 await onUpload(selectedFiles, 'nifti');
             } else {
-                if (dicomFiles.length === 0) {
-                    setError('Please select DICOM files');
+                if (dicomFiles.flair.length === 0 || dicomFiles.t1ce.length === 0) {
+                    setError('Please select DICOM folders for both FLAIR and T1ce modalities');
                     return;
                 }
                 await onUpload(dicomFiles, 'dicom');
@@ -76,7 +76,7 @@ export default function FileUpload({ onUpload, disabled }) {
 
     const isReady = uploadType === 'nifti'
         ? selectedFiles.flair && selectedFiles.t1ce
-        : dicomFiles.length > 0;
+        : dicomFiles.flair.length > 0 && dicomFiles.t1ce.length > 0;
 
     return (
         <div className="card file-upload">
@@ -223,30 +223,131 @@ export default function FileUpload({ onUpload, disabled }) {
                     </div>
                 </div>
             ) : (
-                <div className="dicom-input">
-                    <div
-                        className={`file-drop-zone large ${dicomFiles.length > 0 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
-                        onDragEnter={handleDrag}
-                        onDragLeave={handleDrag}
-                        onDragOver={handleDrag}
-                        onDrop={handleDrop}
-                    >
-                        <input
-                            type="file"
-                            accept=".dcm,.DCM"
-                            multiple
-                            onChange={handleFileSelect('dicom')}
-                            id="dicom-input"
-                            disabled={disabled}
-                        />
-                        <label htmlFor="dicom-input" className="drop-label">
-                            <FileUp size={32} />
-                            {dicomFiles.length > 0 ? (
-                                <span className="file-name">{dicomFiles.length} DICOM files selected</span>
-                            ) : (
-                                <span>Drop DICOM folder or click to browse</span>
-                            )}
-                        </label>
+                <div className="dicom-inputs">
+                    <div className="modality-section required">
+                        <h4 className="section-label">Required Modalities (DICOM Folders)</h4>
+                        <div className="file-input-row">
+                            <div className="file-input-group">
+                                <label>FLAIR Series</label>
+                                <div
+                                    className={`file-drop-zone ${dicomFiles.flair.length > 0 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".dcm,.DCM,application/dicom"
+                                        multiple
+                                        webkitdirectory=""
+                                        onChange={handleFileSelect('flair', true)}
+                                        id="dicom-flair-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="dicom-flair-input" className="drop-label">
+                                        <FileUp size={24} />
+                                        {dicomFiles.flair.length > 0 ? (
+                                            <span className="file-name">{dicomFiles.flair.length} FLAIR files</span>
+                                        ) : (
+                                            <span>Select FLAIR DICOM folder</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div className="file-input-group">
+                                <label>T1ce Series</label>
+                                <div
+                                    className={`file-drop-zone ${dicomFiles.t1ce.length > 0 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".dcm,.DCM,application/dicom"
+                                        multiple
+                                        webkitdirectory=""
+                                        onChange={handleFileSelect('t1ce', true)}
+                                        id="dicom-t1ce-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="dicom-t1ce-input" className="drop-label">
+                                        <FileUp size={24} />
+                                        {dicomFiles.t1ce.length > 0 ? (
+                                            <span className="file-name">{dicomFiles.t1ce.length} T1ce files</span>
+                                        ) : (
+                                            <span>Select T1ce DICOM folder</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="modality-section optional">
+                        <h4 className="section-label">Optional Modalities</h4>
+                        <div className="file-input-row">
+                            <div className="file-input-group">
+                                <label>T2 Series</label>
+                                <div
+                                    className={`file-drop-zone ${dicomFiles.t2.length > 0 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".dcm,.DCM,application/dicom"
+                                        multiple
+                                        webkitdirectory=""
+                                        onChange={handleFileSelect('t2', true)}
+                                        id="dicom-t2-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="dicom-t2-input" className="drop-label">
+                                        <FileUp size={20} />
+                                        {dicomFiles.t2.length > 0 ? (
+                                            <span className="file-name">{dicomFiles.t2.length} T2 files</span>
+                                        ) : (
+                                            <span>Select T2 folder (optional)</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div className="file-input-group">
+                                <label>T1 Series</label>
+                                <div
+                                    className={`file-drop-zone ${dicomFiles.t1.length > 0 ? 'has-file' : ''} ${dragActive ? 'drag-active' : ''}`}
+                                    onDragEnter={handleDrag}
+                                    onDragLeave={handleDrag}
+                                    onDragOver={handleDrag}
+                                    onDrop={handleDrop}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".dcm,.DCM,application/dicom"
+                                        multiple
+                                        webkitdirectory=""
+                                        onChange={handleFileSelect('t1', true)}
+                                        id="dicom-t1-input"
+                                        disabled={disabled}
+                                    />
+                                    <label htmlFor="dicom-t1-input" className="drop-label">
+                                        <FileUp size={20} />
+                                        {dicomFiles.t1.length > 0 ? (
+                                            <span className="file-name">{dicomFiles.t1.length} T1 files</span>
+                                        ) : (
+                                            <span>Select T1 folder (optional)</span>
+                                        )}
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}
@@ -270,7 +371,7 @@ export default function FileUpload({ onUpload, disabled }) {
             <p className="upload-hint text-muted">
                 {uploadType === 'nifti'
                     ? 'Upload FLAIR and T1ce (required), plus T2 and T1 (optional) modalities (.nii or .nii.gz)'
-                    : 'Upload all DICOM files from a single MRI series. They will be converted to NIfTI format.'
+                    : 'Upload DICOM folders for FLAIR and T1ce (required), plus T2 and T1 (optional). Each will be converted to NIfTI.'
                 }
             </p>
         </div>

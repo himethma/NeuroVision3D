@@ -98,36 +98,76 @@ async def health_check():
 # ==================== UPLOAD ENDPOINTS ====================
 
 @app.post("/api/upload/dicom")
-async def upload_dicom(files: list[UploadFile] = File(...), background_tasks: BackgroundTasks = None):
-    """Upload DICOM series and convert to NIfTI"""
+async def upload_dicom(
+    flair_files: list[UploadFile] = File(...),
+    t1ce_files: list[UploadFile] = File(...),
+    t2_files: Optional[list[UploadFile]] = File(None),
+    t1_files: Optional[list[UploadFile]] = File(None),
+    background_tasks: BackgroundTasks = None
+):
+    """Upload DICOM series for multiple modalities and convert to NIfTI"""
     from services.dicom_converter import convert_dicom_to_nifti
     
     session_id = str(uuid.uuid4())
-    session_dir = UPLOAD_DIR / session_id / "dicom"
+    session_dir = UPLOAD_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Save uploaded DICOM files
-    for file in files:
-        file_path = session_dir / file.filename
-        with open(file_path, "wb") as f:
-            content = await file.read()
-            f.write(content)
     
     sessions[session_id] = {
         "status": "converting",
         "type": "dicom",
-        "message": "Converting DICOM to NIfTI..."
+        "message": "Saving DICOM files..."
     }
     
-    # Convert DICOM to NIfTI
+    async def save_dicom_files(files: list[UploadFile], modality: str) -> Path:
+        """Save DICOM files for a modality and return the directory path"""
+        modality_dir = session_dir / "dicom" / modality
+        modality_dir.mkdir(parents=True, exist_ok=True)
+        
+        for file in files:
+            file_path = modality_dir / file.filename
+            with open(file_path, "wb") as f:
+                content = await file.read()
+                f.write(content)
+        
+        return modality_dir
+    
     try:
-        nifti_path = await convert_dicom_to_nifti(session_dir, UPLOAD_DIR / session_id)
-        sessions[session_id] = {
+        # Save FLAIR DICOM files (required)
+        flair_dicom_dir = await save_dicom_files(flair_files, "flair")
+        
+        # Save T1ce DICOM files (required)
+        t1ce_dicom_dir = await save_dicom_files(t1ce_files, "t1ce")
+        
+        sessions[session_id]["message"] = "Converting FLAIR DICOM to NIfTI..."
+        flair_nifti = await convert_dicom_to_nifti(flair_dicom_dir, session_dir, "flair")
+        
+        sessions[session_id]["message"] = "Converting T1ce DICOM to NIfTI..."
+        t1ce_nifti = await convert_dicom_to_nifti(t1ce_dicom_dir, session_dir, "t1ce")
+        
+        session_data = {
             "status": "ready",
             "type": "dicom",
-            "nifti_path": str(nifti_path),
-            "message": "DICOM converted successfully"
+            "flair_path": str(flair_nifti),
+            "t1ce_path": str(t1ce_nifti),
+            "message": "DICOM files converted successfully"
         }
+        
+        # Handle optional T2 files
+        if t2_files:
+            t2_dicom_dir = await save_dicom_files(t2_files, "t2")
+            sessions[session_id]["message"] = "Converting T2 DICOM to NIfTI..."
+            t2_nifti = await convert_dicom_to_nifti(t2_dicom_dir, session_dir, "t2")
+            session_data["t2_path"] = str(t2_nifti)
+        
+        # Handle optional T1 files
+        if t1_files:
+            t1_dicom_dir = await save_dicom_files(t1_files, "t1")
+            sessions[session_id]["message"] = "Converting T1 DICOM to NIfTI..."
+            t1_nifti = await convert_dicom_to_nifti(t1_dicom_dir, session_dir, "t1")
+            session_data["t1_path"] = str(t1_nifti)
+        
+        sessions[session_id] = session_data
+        
     except Exception as e:
         sessions[session_id] = {
             "status": "error",

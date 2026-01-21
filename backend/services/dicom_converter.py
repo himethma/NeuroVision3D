@@ -9,13 +9,14 @@ from pathlib import Path
 import os
 
 
-async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path) -> Path:
+async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path, modality: str = "converted") -> Path:
     """
     Convert DICOM series to NIfTI using dcm2niix
     
     Args:
         dicom_dir: Directory containing DICOM files
         output_dir: Directory to save NIfTI output
+        modality: Name for the output file (e.g., 'flair', 't1ce', 't2', 't1')
         
     Returns:
         Path to the converted NIfTI file
@@ -26,7 +27,7 @@ async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path) -> Path:
     cmd = [
         "dcm2niix",
         "-z", "y",           # Compress output (gzip)
-        "-f", "converted",   # Output filename
+        "-f", modality,      # Output filename based on modality
         "-o", str(output_dir),
         str(dicom_dir)
     ]
@@ -43,14 +44,28 @@ async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path) -> Path:
             error_msg = stderr.decode() if stderr else "Unknown error"
             raise Exception(f"dcm2niix failed: {error_msg}")
         
-        # Find the converted NIfTI file
-        nifti_files = list(output_dir.glob("*.nii.gz")) + list(output_dir.glob("*.nii"))
+        # Look for the specific modality file first
+        expected_file = output_dir / f"{modality}.nii.gz"
+        if expected_file.exists():
+            return expected_file
+        
+        # Fallback: Find any NIfTI file that was created
+        nifti_files = list(output_dir.glob(f"{modality}*.nii.gz")) + list(output_dir.glob(f"{modality}*.nii"))
         
         if not nifti_files:
-            raise Exception("No NIfTI files were created by dcm2niix")
+            # Try finding any NIfTI files
+            nifti_files = list(output_dir.glob("*.nii.gz")) + list(output_dir.glob("*.nii"))
         
-        # Return the first NIfTI file found
-        return nifti_files[0]
+        if not nifti_files:
+            raise Exception(f"No NIfTI files were created by dcm2niix for {modality}")
+        
+        # Rename to expected filename if needed
+        source_file = nifti_files[0]
+        if source_file != expected_file:
+            import shutil
+            shutil.move(str(source_file), str(expected_file))
+        
+        return expected_file
         
     except FileNotFoundError:
         raise Exception(

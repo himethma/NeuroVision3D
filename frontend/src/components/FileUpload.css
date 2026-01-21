@@ -35,7 +35,8 @@
     color: var(--text-primary);
 }
 
-.nifti-inputs {
+.nifti-inputs,
+.dicom-inputs {
     display: flex;
     flex-direction: column;
     gap: var(--space-lg);
