@@ -124,7 +124,9 @@ async def upload_dicom(
         modality_dir.mkdir(parents=True, exist_ok=True)
         
         for file in files:
-            file_path = modality_dir / file.filename
+            # Use only the base filename, as webkitdirectory includes folder path
+            base_filename = Path(file.filename).name
+            file_path = modality_dir / base_filename
             with open(file_path, "wb") as f:
                 content = await file.read()
                 f.write(content)
