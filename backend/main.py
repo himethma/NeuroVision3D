@@ -362,7 +362,12 @@ async def get_mip_frames(session_id: str, modality: str = "flair", frames: int =
 
 
 @app.get("/api/visualize/{session_id}/slices")
-async def get_orthogonal_slices(session_id: str, slice_idx: Optional[int] = None):
+async def get_orthogonal_slices(
+    session_id: str,
+    axial: Optional[int] = None,
+    coronal: Optional[int] = None,
+    sagittal: Optional[int] = None
+):
     """Get orthogonal slices (axial, coronal, sagittal)"""
     from services.visualization import get_orthogonal_slices
     
@@ -373,8 +378,19 @@ async def get_orthogonal_slices(session_id: str, slice_idx: Optional[int] = None
     if session["status"] != "segmentation_complete":
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
+    # Build slice indices dictionary from query parameters
+    slice_indices = None
+    if axial is not None or coronal is not None or sagittal is not None:
+        slice_indices = {}
+        if axial is not None:
+            slice_indices["axial"] = axial
+        if coronal is not None:
+            slice_indices["coronal"] = coronal
+        if sagittal is not None:
+            slice_indices["sagittal"] = sagittal
+    
     try:
-        slices = await get_orthogonal_slices(session_id, sessions, RESULTS_DIR, slice_idx)
+        slices = await get_orthogonal_slices(session_id, sessions, RESULTS_DIR, slice_indices)
         return slices
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

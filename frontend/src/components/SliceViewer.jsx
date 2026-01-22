@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Layers, Eye, EyeOff } from 'lucide-react';
 import './SliceViewer.css';
 
@@ -10,6 +10,39 @@ export default function SliceViewer({ slices, onRefresh }) {
         sagittal: slices?.slices?.sagittal?.index || 64,
     });
 
+    // Debounce timer ref
+    const debounceTimerRef = useRef(null);
+
+    // Sync local state with props when slices data changes (e.g., after initial load)
+    useEffect(() => {
+        if (slices?.slices) {
+            setSliceIndices({
+                axial: slices.slices.axial?.index || 64,
+                coronal: slices.slices.coronal?.index || 64,
+                sagittal: slices.slices.sagittal?.index || 64,
+            });
+        }
+    }, [slices?.slices?.axial?.index, slices?.slices?.coronal?.index, slices?.slices?.sagittal?.index]);
+
+    // Debounced refresh function
+    const debouncedRefresh = useCallback((indices) => {
+        if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
+        }
+        debounceTimerRef.current = setTimeout(() => {
+            if (onRefresh) {
+                onRefresh(indices);
+            }
+        }, 150); // 150ms debounce
+    }, [onRefresh]);
+
+    const handleSliceChange = (plane, value) => {
+        const newIndices = { ...sliceIndices, [plane]: parseInt(value) };
+        setSliceIndices(newIndices);
+        debouncedRefresh(newIndices);
+    };
+
+    // Early return for empty state (must come after all hooks)
     if (!slices?.slices) {
         return (
             <div className="card slice-viewer empty">
@@ -24,10 +57,6 @@ export default function SliceViewer({ slices, onRefresh }) {
 
     const { axial, coronal, sagittal } = slices.slices;
     const colormap = slices.colormap;
-
-    const handleSliceChange = (plane, value) => {
-        setSliceIndices(prev => ({ ...prev, [plane]: parseInt(value) }));
-    };
 
     return (
         <div className="card slice-viewer">

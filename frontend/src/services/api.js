@@ -68,7 +68,12 @@ export const getVolumeData = async (sessionId) => {
 };
 
 export const getOrthogonalSlices = async (sessionId, sliceIndices = null) => {
-    const params = sliceIndices ? { slice_idx: sliceIndices } : {};
+    const params = {};
+    if (sliceIndices) {
+        if (sliceIndices.axial !== undefined) params.axial = sliceIndices.axial;
+        if (sliceIndices.coronal !== undefined) params.coronal = sliceIndices.coronal;
+        if (sliceIndices.sagittal !== undefined) params.sagittal = sliceIndices.sagittal;
+    }
     return api.get(`/visualize/${sessionId}/slices`, { params });
 };
 
