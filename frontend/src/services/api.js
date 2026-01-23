@@ -96,4 +96,27 @@ export const healthCheck = async () => {
     return api.get('/health');
 };
 
+// NeSVoR reconstruction endpoints
+export const listNesvorModels = async () => {
+    return api.get('/nesvor/models');
+};
+
+export const trainNesvor = async (sessionId, pretrainedModel = null) => {
+    const params = {};
+    if (pretrainedModel) {
+        params.use_pretrained = pretrainedModel;
+    }
+    return api.post(`/nesvor/train/${sessionId}`, null, { params });
+};
+
+export const getReconstructionStatus = async (sessionId) => {
+    return api.get(`/nesvor/${sessionId}/status`);
+};
+
+export const loadNesvorModel = async (sessionId, modelPath) => {
+    return api.post(`/nesvor/load/${sessionId}`, null, {
+        params: { model_path: modelPath }
+    });
+};
+
 export default api;

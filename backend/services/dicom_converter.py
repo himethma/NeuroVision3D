@@ -1,18 +1,77 @@
 """
 DICOM to NIfTI Converter Service
-Uses dcm2niix with pydicom fallback for non-standard DICOM files
+Uses dcm2niix with pydicom fallback for non-standard DICOM files.
+Enhanced with missing slice detection for NeSVoR reconstruction triggering.
 """
 
 import asyncio
 import subprocess
+import re
 from pathlib import Path
 import os
 import numpy as np
+from dataclasses import dataclass, field
+from typing import List, Optional
 
 
-async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path, modality: str = "converted") -> Path:
+@dataclass
+class ConversionResult:
+    """Result of DICOM to NIfTI conversion with missing slice detection"""
+    path: Path
+    has_missing_slices: bool
+    warning_messages: List[str] = field(default_factory=list)
+    slice_count: Optional[int] = None
+    spacing_info: Optional[str] = None
+
+
+# Patterns that indicate missing slices in dcm2niix output
+MISSING_SLICE_PATTERNS = [
+    r"missing\s+slice",
+    r"slice\s+gap",
+    r"irregular\s+slice\s+spacing",
+    r"slice\s+spacing\s+varies",
+    r"non-uniform\s+slice",
+    r"warning.*slice.*spacing",
+    r"gap\s+between\s+slices",
+    r"incomplete\s+series",
+]
+
+
+def _detect_missing_slice_warnings(output: str) -> tuple[bool, List[str]]:
     """
-    Convert DICOM series to NIfTI using dcm2niix, with pydicom fallback
+    Parse dcm2niix output for missing slice warnings.
+    
+    Args:
+        output: Combined stdout/stderr from dcm2niix
+        
+    Returns:
+        Tuple of (has_missing_slices, list of warning messages)
+    """
+    warnings = []
+    has_missing = False
+    
+    output_lower = output.lower()
+    
+    for pattern in MISSING_SLICE_PATTERNS:
+        matches = re.findall(pattern, output_lower)
+        if matches:
+            has_missing = True
+            # Extract the full line containing the match
+            for line in output.split('\n'):
+                if re.search(pattern, line.lower()):
+                    warnings.append(line.strip())
+    
+    return has_missing, warnings
+
+
+async def convert_dicom_to_nifti(
+    dicom_dir: Path, 
+    output_dir: Path, 
+    modality: str = "converted"
+) -> ConversionResult:
+    """
+    Convert DICOM series to NIfTI using dcm2niix, with pydicom fallback.
+    Returns ConversionResult with missing slice detection status.
     
     Args:
         dicom_dir: Directory containing DICOM files
@@ -20,7 +79,7 @@ async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path, modality: st
         modality: Name for the output file (e.g., 'flair', 't1ce', 't2', 't1')
         
     Returns:
-        Path to the converted NIfTI file
+        ConversionResult with path and missing slice detection
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     expected_file = output_dir / f"{modality}.nii.gz"
@@ -28,21 +87,27 @@ async def convert_dicom_to_nifti(dicom_dir: Path, output_dir: Path, modality: st
     # Try dcm2niix first
     try:
         result = await _convert_with_dcm2niix(dicom_dir, output_dir, modality)
-        if result and result.exists():
+        if result and result.path.exists():
             return result
     except Exception as e:
         print(f"dcm2niix failed: {e}, falling back to pydicom")
     
     # Fallback to pydicom for non-standard DICOM files
-    return await _convert_with_pydicom(dicom_dir, expected_file)
+    path = await _convert_with_pydicom(dicom_dir, expected_file)
+    return ConversionResult(
+        path=path,
+        has_missing_slices=False,  # pydicom fallback doesn't detect missing slices
+        warning_messages=["Used pydicom fallback - missing slice detection unavailable"]
+    )
 
 
-async def _convert_with_dcm2niix(dicom_dir: Path, output_dir: Path, modality: str) -> Path:
-    """Try converting with dcm2niix"""
+async def _convert_with_dcm2niix(dicom_dir: Path, output_dir: Path, modality: str) -> ConversionResult:
+    """Try converting with dcm2niix and detect missing slices from output"""
     cmd = [
         "dcm2niix",
         "-z", "y",           # Compress output (gzip)
         "-f", modality,      # Output filename based on modality
+        "-v", "1",           # Verbose output for better warning detection
         "-o", str(output_dir),
         str(dicom_dir)
     ]
@@ -54,13 +119,23 @@ async def _convert_with_dcm2niix(dicom_dir: Path, output_dir: Path, modality: st
     )
     stdout, stderr = await process.communicate()
     
+    # Combine stdout and stderr for warning detection
+    combined_output = stdout.decode() + "\n" + stderr.decode()
+    
     if process.returncode != 0:
         error_msg = stderr.decode() if stderr else "Unknown error"
         raise Exception(f"dcm2niix failed: {error_msg}")
     
+    # Detect missing slices from output
+    has_missing, warnings = _detect_missing_slice_warnings(combined_output)
+    
     expected_file = output_dir / f"{modality}.nii.gz"
     if expected_file.exists():
-        return expected_file
+        return ConversionResult(
+            path=expected_file,
+            has_missing_slices=has_missing,
+            warning_messages=warnings
+        )
     
     # Try to find and rename any created file
     nifti_files = list(output_dir.glob(f"{modality}*.nii.gz")) + list(output_dir.glob(f"{modality}*.nii"))
@@ -70,7 +145,11 @@ async def _convert_with_dcm2niix(dicom_dir: Path, output_dir: Path, modality: st
     if nifti_files:
         import shutil
         shutil.move(str(nifti_files[0]), str(expected_file))
-        return expected_file
+        return ConversionResult(
+            path=expected_file,
+            has_missing_slices=has_missing,
+            warning_messages=warnings
+        )
     
     raise Exception("No NIfTI files created")
 

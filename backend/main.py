@@ -107,6 +107,7 @@ async def upload_dicom(
 ):
     """Upload DICOM series for multiple modalities and convert to NIfTI"""
     from services.dicom_converter import convert_dicom_to_nifti
+    from services.slice_validator import validate_slice_completeness
     
     session_id = str(uuid.uuid4())
     session_dir = UPLOAD_DIR / session_id
@@ -134,6 +135,10 @@ async def upload_dicom(
         return modality_dir
     
     try:
+        # Track missing slice detection results
+        missing_slices_detected = False
+        all_warnings = []
+        
         # Save FLAIR DICOM files (required)
         flair_dicom_dir = await save_dicom_files(flair_files, "flair")
         
@@ -141,33 +146,67 @@ async def upload_dicom(
         t1ce_dicom_dir = await save_dicom_files(t1ce_files, "t1ce")
         
         sessions[session_id]["message"] = "Converting FLAIR DICOM to NIfTI..."
-        flair_nifti = await convert_dicom_to_nifti(flair_dicom_dir, session_dir, "flair")
+        flair_result = await convert_dicom_to_nifti(flair_dicom_dir, session_dir, "flair")
+        if flair_result.has_missing_slices:
+            missing_slices_detected = True
+            all_warnings.extend(flair_result.warning_messages)
         
         sessions[session_id]["message"] = "Converting T1ce DICOM to NIfTI..."
-        t1ce_nifti = await convert_dicom_to_nifti(t1ce_dicom_dir, session_dir, "t1ce")
+        t1ce_result = await convert_dicom_to_nifti(t1ce_dicom_dir, session_dir, "t1ce")
+        if t1ce_result.has_missing_slices:
+            missing_slices_detected = True
+            all_warnings.extend(t1ce_result.warning_messages)
         
         session_data = {
             "status": "ready",
             "type": "dicom",
-            "flair_path": str(flair_nifti),
-            "t1ce_path": str(t1ce_nifti),
-            "message": "DICOM files converted successfully"
+            "flair_path": str(flair_result.path),
+            "t1ce_path": str(t1ce_result.path),
+            "message": "DICOM files converted successfully",
+            "missing_slices_detected": missing_slices_detected,
+            "conversion_warnings": all_warnings,
+            "reconstruction_status": "pending" if missing_slices_detected else "skipped"
         }
         
         # Handle optional T2 files
+        t2_has_missing = False
         if t2_files:
             t2_dicom_dir = await save_dicom_files(t2_files, "t2")
             sessions[session_id]["message"] = "Converting T2 DICOM to NIfTI..."
-            t2_nifti = await convert_dicom_to_nifti(t2_dicom_dir, session_dir, "t2")
-            session_data["t2_path"] = str(t2_nifti)
+            t2_result = await convert_dicom_to_nifti(t2_dicom_dir, session_dir, "t2")
+            session_data["t2_path"] = str(t2_result.path)
+            if t2_result.has_missing_slices:
+                t2_has_missing = True
+                missing_slices_detected = True
+                all_warnings.extend(t2_result.warning_messages)
+                session_data["t2_missing_slices"] = True
         
         # Handle optional T1 files
         if t1_files:
             t1_dicom_dir = await save_dicom_files(t1_files, "t1")
             sessions[session_id]["message"] = "Converting T1 DICOM to NIfTI..."
-            t1_nifti = await convert_dicom_to_nifti(t1_dicom_dir, session_dir, "t1")
-            session_data["t1_path"] = str(t1_nifti)
+            t1_result = await convert_dicom_to_nifti(t1_dicom_dir, session_dir, "t1")
+            session_data["t1_path"] = str(t1_result.path)
+            if t1_result.has_missing_slices:
+                missing_slices_detected = True
+                all_warnings.extend(t1_result.warning_messages)
         
+        # Perform secondary validation with SimpleITK if T2 is available
+        if t2_files and t2_has_missing:
+            sessions[session_id]["message"] = "Validating T2 slice completeness..."
+            validation = validate_slice_completeness(session_data["t2_path"])
+            session_data["t2_validation"] = {
+                "is_valid": validation.is_valid,
+                "has_missing_slices": validation.has_missing_slices,
+                "warnings": validation.warnings,
+                "actual_slices": validation.actual_slice_count
+            }
+            if validation.has_missing_slices:
+                session_data["needs_reconstruction"] = True
+        
+        # Update session data with final status
+        session_data["missing_slices_detected"] = missing_slices_detected
+        session_data["conversion_warnings"] = all_warnings
         sessions[session_id] = session_data
         
     except Exception as e:
@@ -178,7 +217,17 @@ async def upload_dicom(
         }
         raise HTTPException(status_code=500, detail=str(e))
     
-    return {"session_id": session_id, "status": "ready", "message": "DICOM uploaded and converted"}
+    response = {
+        "session_id": session_id, 
+        "status": "ready", 
+        "message": "DICOM uploaded and converted",
+        "missing_slices_detected": missing_slices_detected,
+        "needs_reconstruction": session_data.get("needs_reconstruction", False)
+    }
+    if all_warnings:
+        response["warnings"] = all_warnings
+    
+    return response
 
 
 @app.post("/api/upload/nifti")
@@ -441,6 +490,168 @@ async def get_analysis_result(session_id: str):
         session_id=session_id,
         analysis=session.get("analysis_result")
     )
+
+
+# ==================== NESVOR RECONSTRUCTION ENDPOINTS ====================
+
+# Directory for NeSVoR model storage
+NESVOR_MODELS_DIR = Path(__file__).parent.parent / "nesvor_models"
+NESVOR_MODELS_DIR.mkdir(exist_ok=True)
+
+
+@app.get("/api/nesvor/models")
+async def list_nesvor_models():
+    """List available pre-trained NeSVoR models"""
+    from services.nesvor_reconstruction import list_available_models
+    
+    models = list_available_models(NESVOR_MODELS_DIR)
+    return {"models": models}
+
+
+@app.post("/api/nesvor/train/{session_id}")
+async def train_nesvor(
+    session_id: str, 
+    background_tasks: BackgroundTasks,
+    use_pretrained: Optional[str] = None
+):
+    """Train NeSVoR model for 3D reconstruction or use pre-trained model"""
+    from services.nesvor_reconstruction import run_nesvor_reconstruction
+    from services.modality_registration import register_all_modalities_to_reconstruction
+    
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    session = sessions[session_id]
+    
+    # Check if T2 modality is available (needed for reconstruction)
+    t2_path = session.get("t2_path")
+    if not t2_path:
+        raise HTTPException(
+            status_code=400, 
+            detail="T2 modality is required for NeSVoR reconstruction"
+        )
+    
+    session_dir = UPLOAD_DIR / session_id
+    reconstruction_output = session_dir / "t2_reconstructed.nii.gz"
+    
+    # Generate checkpoint path for new training
+    from datetime import datetime
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    checkpoint_path = NESVOR_MODELS_DIR / f"{session_id}_{timestamp}.pt"
+    
+    sessions[session_id]["reconstruction_status"] = "training"
+    sessions[session_id]["message"] = "Starting NeSVoR reconstruction..."
+    sessions[session_id]["reconstruction_progress"] = 0
+    
+    async def run_reconstruction_pipeline():
+        try:
+            # Progress callback
+            def update_progress(progress: int, message: str):
+                sessions[session_id]["reconstruction_progress"] = progress
+                sessions[session_id]["message"] = message
+            
+            # Run NeSVoR reconstruction
+            result = await run_nesvor_reconstruction(
+                input_path=t2_path,
+                output_path=str(reconstruction_output),
+                checkpoint_path=str(checkpoint_path) if not use_pretrained else None,
+                pretrained_model_path=use_pretrained,
+                progress_callback=update_progress
+            )
+            
+            if not result.success:
+                sessions[session_id]["reconstruction_status"] = "error"
+                sessions[session_id]["message"] = f"Reconstruction failed: {result.error_message}"
+                return
+            
+            sessions[session_id]["message"] = "Registering modalities to reconstruction..."
+            sessions[session_id]["reconstruction_progress"] = 80
+            
+            # Register other modalities to reconstruction
+            modality_paths = {}
+            if session.get("flair_path"):
+                modality_paths["flair"] = session["flair_path"]
+            if session.get("t1ce_path"):
+                modality_paths["t1ce"] = session["t1ce_path"]
+            if session.get("t1_path"):
+                modality_paths["t1"] = session["t1_path"]
+            
+            registered_dir = session_dir / "registered"
+            registration_results = await register_all_modalities_to_reconstruction(
+                str(reconstruction_output),
+                modality_paths,
+                str(registered_dir)
+            )
+            
+            # Update session with registered paths
+            for modality, reg_result in registration_results.items():
+                if reg_result.success and reg_result.registered_path:
+                    sessions[session_id][f"{modality}_registered_path"] = str(reg_result.registered_path)
+            
+            # Update session with reconstruction results
+            sessions[session_id]["reconstruction_status"] = "complete"
+            sessions[session_id]["reconstruction_output"] = str(reconstruction_output)
+            sessions[session_id]["nesvor_model_path"] = str(result.model_checkpoint_path)
+            sessions[session_id]["message"] = "Reconstruction and registration complete"
+            sessions[session_id]["reconstruction_progress"] = 100
+            
+            # Update paths to use registered modalities for segmentation
+            if "flair_registered_path" in sessions[session_id]:
+                sessions[session_id]["flair_path"] = sessions[session_id]["flair_registered_path"]
+            if "t1ce_registered_path" in sessions[session_id]:
+                sessions[session_id]["t1ce_path"] = sessions[session_id]["t1ce_registered_path"]
+            
+        except Exception as e:
+            sessions[session_id]["reconstruction_status"] = "error"
+            sessions[session_id]["message"] = f"Reconstruction failed: {str(e)}"
+            import traceback
+            print(f"NeSVoR error: {traceback.format_exc()}")
+    
+    background_tasks.add_task(run_reconstruction_pipeline)
+    
+    return {
+        "session_id": session_id,
+        "status": "training",
+        "message": "NeSVoR reconstruction started",
+        "using_pretrained": use_pretrained is not None
+    }
+
+
+@app.get("/api/nesvor/{session_id}/status")
+async def get_reconstruction_status(session_id: str):
+    """Get NeSVoR reconstruction status"""
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    session = sessions[session_id]
+    return {
+        "session_id": session_id,
+        "reconstruction_status": session.get("reconstruction_status", "not_started"),
+        "progress": session.get("reconstruction_progress", 0),
+        "message": session.get("message"),
+        "reconstruction_output": session.get("reconstruction_output"),
+        "nesvor_model_path": session.get("nesvor_model_path")
+    }
+
+
+@app.post("/api/nesvor/load/{session_id}")
+async def load_nesvor_model(session_id: str, model_path: str):
+    """Load a pre-trained NeSVoR model for a session"""
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    model_path = Path(model_path)
+    if not model_path.exists():
+        raise HTTPException(status_code=404, detail="Model not found")
+    
+    sessions[session_id]["nesvor_model_path"] = str(model_path)
+    sessions[session_id]["message"] = f"Loaded NeSVoR model: {model_path.name}"
+    
+    return {
+        "session_id": session_id,
+        "message": f"Model loaded: {model_path.name}",
+        "model_path": str(model_path)
+    }
 
 
 # ==================== CLEANUP ENDPOINT ====================
