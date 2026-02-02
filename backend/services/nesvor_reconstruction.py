@@ -24,6 +24,11 @@ except ImportError:
     TORCH_AVAILABLE = False
 
 try:
+    import sys
+    os.add_dll_directory(sys.prefix)
+    os.add_dll_directory(os.path.join(sys.prefix, "Library", "bin"))
+    os.add_dll_directory(os.path.join(sys.prefix, "Lib", "site-packages", "torch", "lib"))
+    
     import nesvor.inr.models as inr_models
     NESVOR_AVAILABLE = True
 except ImportError:

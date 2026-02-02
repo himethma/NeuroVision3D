@@ -1,7 +1,13 @@
 import os
+import sys
 import shutil
 import glob
 import subprocess
+
+# Configure DLL directories for Windows CUDA support
+os.add_dll_directory(sys.prefix)
+os.add_dll_directory(os.path.join(sys.prefix, "Library", "bin"))
+os.add_dll_directory(os.path.join(sys.prefix, "Lib", "site-packages", "torch", "lib"))
 
 # Remove existing directory to ensure a clean start
 if os.path.exists('NeSVoR'):
