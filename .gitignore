@@ -22,3 +22,6 @@ results/
 
 # Ignore NeSVoR directory
 backend/NeSVoR/
+
+# Ignore NeSVoR model checkpoints
+nesvor_models/
