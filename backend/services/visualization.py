@@ -39,12 +39,20 @@ async def get_volume_for_visualization(
     if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
+        # Resize to match mask if needed
+        if flair.shape != mask.shape:
+            zoom_factors = [m / f for m, f in zip(mask.shape, flair.shape)]
+            flair = scipy.ndimage.zoom(flair, zoom_factors, order=1)
     else:
         flair = np.zeros_like(mask, dtype=np.float32)
     
     if "t1ce_path" in session and Path(session["t1ce_path"]).exists():
         t1ce_nii = nib.load(session["t1ce_path"])
         t1ce = t1ce_nii.get_fdata()
+        # Resize to match mask if needed
+        if t1ce.shape != mask.shape:
+            zoom_factors = [m / f for m, f in zip(mask.shape, t1ce.shape)]
+            t1ce = scipy.ndimage.zoom(t1ce, zoom_factors, order=1)
     else:
         t1ce = np.zeros_like(mask, dtype=np.float32)
     
@@ -87,22 +95,33 @@ async def get_volume_for_visualization(
 
 def array_to_base64_image(arr: np.ndarray, colormap: Optional[Dict[int, tuple]] = None) -> str:
     """Convert numpy array to base64 encoded PNG image"""
-    if colormap:
-        # Create RGB image from labels
-        rgb = np.zeros((*arr.shape, 3), dtype=np.uint8)
-        for label, color in colormap.items():
-            rgb[arr == label] = color
-        img = Image.fromarray(rgb)
-    else:
-        # Grayscale image
-        arr_norm = arr.copy()
-        if arr_norm.max() > 0:
-            arr_norm = (arr_norm / arr_norm.max() * 255).astype(np.uint8)
-        img = Image.fromarray(arr_norm)
-    
-    buffer = BytesIO()
-    img.save(buffer, format="PNG")
-    return base64.b64encode(buffer.getvalue()).decode()
+    try:
+        # Ensure we're working with a 2D array
+        if arr.ndim != 2:
+            raise ValueError(f"Expected 2D array, got shape {arr.shape}")
+        
+        if colormap:
+            # Create RGB image from labels
+            rgb = np.zeros((*arr.shape, 3), dtype=np.uint8)
+            for label, color in colormap.items():
+                rgb[arr == label] = color
+            img = Image.fromarray(rgb, mode='RGB')
+        else:
+            # Grayscale image - ensure proper dtype conversion
+            arr_float = arr.astype(np.float64)
+            max_val = arr_float.max()
+            if max_val > 0:
+                arr_norm = (arr_float / max_val * 255).astype(np.uint8)
+            else:
+                arr_norm = np.zeros(arr.shape, dtype=np.uint8)
+            img = Image.fromarray(arr_norm, mode='L')
+        
+        buffer = BytesIO()
+        img.save(buffer, format="PNG")
+        return base64.b64encode(buffer.getvalue()).decode()
+    except Exception as e:
+        print(f"Error in array_to_base64_image: {e}, array shape: {arr.shape}, dtype: {arr.dtype}")
+        raise
 
 
 async def get_orthogonal_slices(
@@ -123,11 +142,21 @@ async def get_orthogonal_slices(
     # Load volumes
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
+    print(f"Loaded mask with shape: {mask.shape}, dtype: {mask.dtype}")
     
     # Load modality (works for both nifti and dicom types now)
     if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
         flair = flair_nii.get_fdata()
+        print(f"Loaded flair with shape: {flair.shape}, dtype: {flair.dtype}")
+        
+        # Handle shape mismatch - resize flair to match mask if needed
+        if flair.shape != mask.shape:
+            print(f"Shape mismatch detected! Mask: {mask.shape}, Flair: {flair.shape}")
+            # Use scipy to resize flair to match mask dimensions
+            zoom_factors = [m / f for m, f in zip(mask.shape, flair.shape)]
+            flair = scipy.ndimage.zoom(flair, zoom_factors, order=1)
+            print(f"Resized flair to: {flair.shape}")
     else:
         flair = np.zeros_like(mask, dtype=np.float32)
     
@@ -300,15 +329,23 @@ async def get_volume_texture_data(
     mask = mask_nii.get_fdata().astype(np.int8)
     
     # Load modalities (works for both nifti and dicom types now)
+    def resize_to_mask(vol, mask_shape):
+        """Resize volume to match mask dimensions if needed"""
+        if vol.shape != mask_shape:
+            print(f"Volume texture: resizing {vol.shape} to {mask_shape}")
+            zoom_factors = [m / v for m, v in zip(mask_shape, vol.shape)]
+            return scipy.ndimage.zoom(vol, zoom_factors, order=1)
+        return vol
+    
     if "flair_path" in session and Path(session["flair_path"]).exists():
         flair_nii = nib.load(session["flair_path"])
-        flair = flair_nii.get_fdata()
+        flair = resize_to_mask(flair_nii.get_fdata(), mask.shape)
     else:
         flair = np.zeros_like(mask, dtype=np.float32)
     
     if "t1ce_path" in session and Path(session["t1ce_path"]).exists():
         t1ce_nii = nib.load(session["t1ce_path"])
-        t1ce = t1ce_nii.get_fdata()
+        t1ce = resize_to_mask(t1ce_nii.get_fdata(), mask.shape)
     else:
         t1ce = np.zeros_like(mask, dtype=np.float32)
     
@@ -316,13 +353,13 @@ async def get_volume_texture_data(
     t2 = None
     if "t2_path" in session and Path(session["t2_path"]).exists():
         t2_nii = nib.load(session["t2_path"])
-        t2 = t2_nii.get_fdata()
+        t2 = resize_to_mask(t2_nii.get_fdata(), mask.shape)
     
     # Load optional T1 modality
     t1 = None
     if "t1_path" in session and Path(session["t1_path"]).exists():
         t1_nii = nib.load(session["t1_path"])
-        t1 = t1_nii.get_fdata()
+        t1 = resize_to_mask(t1_nii.get_fdata(), mask.shape)
     
     # Calculate downsample factors
     factors = [max(1, s // target_size) for s in mask.shape]
@@ -440,6 +477,11 @@ async def get_mip_projections(
         volume = vol_nii.get_fdata()
     else:
         volume = np.zeros_like(mask, dtype=np.float32)
+    
+    # Resize volume to match mask if needed
+    if volume.shape != mask.shape:
+        zoom_factors = [m / v for m, v in zip(mask.shape, volume.shape)]
+        volume = scipy.ndimage.zoom(volume, zoom_factors, order=1)
     
     # Downsample for performance (max 128^3)
     target_size = 128
