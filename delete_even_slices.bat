@@ -2,7 +2,7 @@
 setlocal EnableDelayedExpansion
 
 REM === CONFIG ===
-set BASE_DIR=C:\path\to\patient_folder
+set BASE_DIR=D:\brain_tumor_images\dicom_output_reduced
 set PATIENT_CODE=00000
 set MODALITIES=flair t1 t1ce t2
 
@@ -18,7 +18,7 @@ for %%M in (%MODALITIES%) do (
     echo --- Modality: %%M ---
     set COUNT=0
 
-    for %%F in ("%BASE_DIR%\%%M\BraTS2021%PATIENT_CODE%_%%M_*.dcm") do (
+    for %%F in ("%BASE_DIR%\%%M\BraTS2021_!PATIENT_CODE!_%%M_*.dcm") do (
         set /a COUNT+=1
         set /a MOD=!COUNT! %% 2
 
