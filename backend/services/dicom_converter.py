@@ -93,11 +93,25 @@ async def convert_dicom_to_nifti(
         print(f"dcm2niix failed: {e}, falling back to pydicom")
     
     # Fallback to pydicom for non-standard DICOM files
-    path = await _convert_with_pydicom(dicom_dir, expected_file)
+    path, slice_count = await _convert_with_pydicom(dicom_dir, expected_file)
+    
+    # Check if slice count is below minimum threshold (80 slices)
+    # This triggers NeSVoR reconstruction for better 3D volume generation
+    MIN_EXPECTED_SLICES = 80
+    has_low_slice_count = slice_count < MIN_EXPECTED_SLICES
+    
+    warnings = ["Used pydicom fallback for conversion"]
+    if has_low_slice_count:
+        warnings.append(
+            f"Low slice count detected: {slice_count} slices (minimum expected: {MIN_EXPECTED_SLICES}). "
+            f"NeSVoR reconstruction recommended for better 3D volume quality."
+        )
+    
     return ConversionResult(
         path=path,
-        has_missing_slices=False,  # pydicom fallback doesn't detect missing slices
-        warning_messages=["Used pydicom fallback - missing slice detection unavailable"]
+        has_missing_slices=has_low_slice_count,
+        warning_messages=warnings,
+        slice_count=slice_count
     )
 
 
@@ -154,10 +168,13 @@ async def _convert_with_dcm2niix(dicom_dir: Path, output_dir: Path, modality: st
     raise Exception("No NIfTI files created")
 
 
-async def _convert_with_pydicom(dicom_dir: Path, output_file: Path) -> Path:
+async def _convert_with_pydicom(dicom_dir: Path, output_file: Path) -> tuple[Path, int]:
     """
     Convert DICOM series to NIfTI using pydicom and nibabel.
     Handles non-standard DICOM files that dcm2niix can't process.
+    
+    Returns:
+        Tuple of (output_path, slice_count)
     """
     import pydicom
     import nibabel as nib
@@ -249,7 +266,7 @@ async def _convert_with_pydicom(dicom_dir: Path, output_file: Path) -> Path:
     nib.save(nii, str(output_file))
     
     print(f"Successfully converted {len(pixel_arrays)} DICOM slices to {output_file}")
-    return output_file
+    return output_file, len(pixel_arrays)
 
 
 def check_dcm2niix_installed() -> bool:
