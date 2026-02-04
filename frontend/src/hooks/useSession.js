@@ -8,6 +8,8 @@ import {
     getAnalysisResult,
     getOrthogonalSlices,
     getVolumeData,
+    saveProject,
+    loadProject,
 } from '../services/api';
 
 export function useSession() {
@@ -216,6 +218,96 @@ export function useSession() {
         }
     }, []);
 
+    // Download project as .nvis file
+    const downloadProject = useCallback(async () => {
+        if (!sessionId) {
+            setError('No session available');
+            return;
+        }
+
+        try {
+            setMessage('Saving project...');
+            const response = await saveProject(sessionId);
+
+            // Create download link
+            const blob = new Blob([response.data], { type: 'application/octet-stream' });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `neurovision_project_${sessionId.slice(0, 8)}.nvis`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+
+            setMessage('Project saved successfully');
+        } catch (err) {
+            setError(err.response?.data?.detail || 'Failed to save project');
+        }
+    }, [sessionId]);
+
+    // Load project from .nvis file
+    const loadFromProject = useCallback(async (file) => {
+        try {
+            setStatus('uploading');
+            setProgress(10);
+            setMessage('Loading project...');
+            setError(null);
+
+            const response = await loadProject(file);
+            const data = response.data;
+
+            setSessionId(data.session_id);
+            setProgress(50);
+            setMessage('Project loaded successfully');
+
+            // Set status based on what's in the loaded project
+            if (data.has_analysis) {
+                setStatus('complete');
+                setProgress(100);
+            } else if (data.has_segmentation) {
+                setStatus('segmentation_complete');
+                setProgress(70);
+            } else {
+                setStatus('ready');
+                setProgress(30);
+            }
+
+            // Fetch visualization data if segmentation is complete
+            if (data.has_segmentation) {
+                try {
+                    const [slicesResponse, volumeResponse] = await Promise.all([
+                        getOrthogonalSlices(data.session_id),
+                        getVolumeData(data.session_id)
+                    ]);
+                    setSlices(slicesResponse.data);
+                    setVolumeData(volumeResponse.data);
+                    if (slicesResponse.data.segmentation_stats) {
+                        setSegmentationStats(slicesResponse.data.segmentation_stats);
+                    }
+                } catch (err) {
+                    console.error('Failed to fetch visualization data:', err);
+                }
+            }
+
+            // Fetch analysis if available
+            if (data.has_analysis) {
+                try {
+                    const resultResponse = await getAnalysisResult(data.session_id);
+                    setAnalysisResult(resultResponse.data.analysis);
+                } catch (err) {
+                    console.error('Failed to fetch analysis:', err);
+                }
+            }
+
+            return data;
+        } catch (err) {
+            setStatus('error');
+            setError(err.response?.data?.detail || 'Failed to load project');
+            throw err;
+        }
+    }, []);
+
     return {
         sessionId,
         status,
@@ -234,6 +326,8 @@ export function useSession() {
         startAnalysis,
         refreshSlices,
         handleReconstructionComplete,
+        downloadProject,
+        loadFromProject,
         reset,
     };
 }

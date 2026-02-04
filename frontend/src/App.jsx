@@ -1,4 +1,5 @@
-import { Brain, Github, RefreshCw } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Brain, Github, RefreshCw, Download, Upload, FolderOpen } from 'lucide-react';
 import { useSession } from './hooks/useSession';
 import FileUpload from './components/FileUpload';
 import ProcessingStatus from './components/ProcessingStatus';
@@ -26,8 +27,25 @@ function App() {
     startAnalysis,
     refreshSlices,
     handleReconstructionComplete,
+    downloadProject,
+    loadFromProject,
     reset,
   } = useSession();
+
+  const projectFileInputRef = useRef(null);
+
+  const handleProjectFileSelect = async (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      try {
+        await loadFromProject(file);
+      } catch (error) {
+        console.error('Failed to load project:', error);
+      }
+      // Reset the input so the same file can be selected again
+      event.target.value = '';
+    }
+  };
 
   const isProcessing = ['uploading', 'segmenting', 'analyzing'].includes(status);
 
@@ -39,6 +57,27 @@ function App() {
           <span className="app-logo-text">NeuroVision</span>
         </div>
         <div className="header-actions">
+          {sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status) && (
+            <button className="btn btn-primary" onClick={downloadProject} title="Save project as .nvis file">
+              <Download size={16} />
+              Save Project
+            </button>
+          )}
+          <button
+            className="btn btn-secondary"
+            onClick={() => projectFileInputRef.current?.click()}
+            title="Open a saved .nvis project"
+          >
+            <FolderOpen size={16} />
+            Open Project
+          </button>
+          <input
+            type="file"
+            ref={projectFileInputRef}
+            onChange={handleProjectFileSelect}
+            accept=".nvis"
+            style={{ display: 'none' }}
+          />
           {sessionId && (
             <button className="btn btn-secondary" onClick={reset}>
               <RefreshCw size={16} />

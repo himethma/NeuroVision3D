@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import yaml
@@ -492,29 +492,79 @@ async def get_analysis_result(session_id: str):
     )
 
 
-# ==================== NESVOR RECONSTRUCTION ENDPOINTS ====================
+# ==================== PROJECT SAVE/LOAD ENDPOINTS ====================
 
-# Directory for NeSVoR model storage
-NESVOR_MODELS_DIR = Path(__file__).parent.parent / "models" / "nesvor"
-NESVOR_MODELS_DIR.mkdir(exist_ok=True)
-
-
-@app.get("/api/nesvor/models")
-async def list_nesvor_models():
-    """List available pre-trained NeSVoR models"""
-    from services.nesvor_reconstruction import list_available_models
+@app.get("/api/project/save/{session_id}")
+async def save_project(session_id: str):
+    """Download project as .nvis file"""
+    from services.project_service import save_project as create_project_file
     
-    models = list_available_models(NESVOR_MODELS_DIR)
-    return {"models": models}
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    session = sessions[session_id]
+    if session["status"] not in ["segmentation_complete", "analysis_complete", "complete"]:
+        raise HTTPException(status_code=400, detail="Project must have completed segmentation to save")
+    
+    try:
+        project_buffer = create_project_file(
+            session_id=session_id,
+            session_data=session,
+            upload_dir=UPLOAD_DIR,
+            results_dir=RESULTS_DIR
+        )
+        
+        filename = f"neurovision_project_{session_id[:8]}.nvis"
+        return StreamingResponse(
+            project_buffer,
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f"attachment; filename={filename}"}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save project: {str(e)}")
+
+
+@app.post("/api/project/load")
+async def load_project(file: UploadFile = File(...)):
+    """Upload .nvis file and create session"""
+    from services.project_service import load_project as restore_project
+    import io
+    
+    if not file.filename.endswith('.nvis'):
+        raise HTTPException(status_code=400, detail="File must be a .nvis project file")
+    
+    try:
+        content = await file.read()
+        file_stream = io.BytesIO(content)
+        
+        session_id, session_data = restore_project(
+            file_stream=file_stream,
+            upload_dir=UPLOAD_DIR,
+            results_dir=RESULTS_DIR
+        )
+        
+        sessions[session_id] = session_data
+        
+        return {
+            "session_id": session_id,
+            "status": session_data.get("status", "ready"),
+            "message": "Project loaded successfully",
+            "has_segmentation": "mask_path" in session_data,
+            "has_analysis": "analysis_result" in session_data
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to load project: {str(e)}")
+
+
+# ==================== NESVOR RECONSTRUCTION ENDPOINTS ====================
 
 
 @app.post("/api/nesvor/train/{session_id}")
 async def train_nesvor(
     session_id: str, 
-    background_tasks: BackgroundTasks,
-    use_pretrained: Optional[str] = None
+    background_tasks: BackgroundTasks
 ):
-    """Train NeSVoR model for 3D reconstruction or use pre-trained model"""
+    """Train NeSVoR model for 3D reconstruction"""
     from services.nesvor_reconstruction import run_nesvor_reconstruction
     from services.modality_registration import register_all_modalities_to_reconstruction
     
@@ -534,10 +584,10 @@ async def train_nesvor(
     session_dir = UPLOAD_DIR / session_id
     reconstruction_output = session_dir / "t2_reconstructed.nii.gz"
     
-    # Generate checkpoint path for new training
-    from datetime import datetime
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    checkpoint_path = NESVOR_MODELS_DIR / f"{session_id}_{timestamp}.pt"
+    # Generate checkpoint path in session directory (not shared models folder)
+    model_dir = session_dir / "nesvor_model"
+    model_dir.mkdir(exist_ok=True)
+    checkpoint_path = model_dir / "model.pt"
     
     sessions[session_id]["reconstruction_status"] = "training"
     sessions[session_id]["message"] = "Starting NeSVoR reconstruction..."
@@ -550,12 +600,12 @@ async def train_nesvor(
                 sessions[session_id]["reconstruction_progress"] = progress
                 sessions[session_id]["message"] = message
             
-            # Run NeSVoR reconstruction
+            # Run NeSVoR reconstruction (always train new model)
             result = await run_nesvor_reconstruction(
                 input_path=t2_path,
                 output_path=str(reconstruction_output),
-                checkpoint_path=str(checkpoint_path) if not use_pretrained else None,
-                pretrained_model_path=use_pretrained,
+                checkpoint_path=str(checkpoint_path),
+                pretrained_model_path=None,
                 progress_callback=update_progress
             )
             
@@ -612,8 +662,7 @@ async def train_nesvor(
     return {
         "session_id": session_id,
         "status": "training",
-        "message": "NeSVoR reconstruction started",
-        "using_pretrained": use_pretrained is not None
+        "message": "NeSVoR reconstruction started"
     }
 
 
@@ -634,24 +683,7 @@ async def get_reconstruction_status(session_id: str):
     }
 
 
-@app.post("/api/nesvor/load/{session_id}")
-async def load_nesvor_model(session_id: str, model_path: str):
-    """Load a pre-trained NeSVoR model for a session"""
-    if session_id not in sessions:
-        raise HTTPException(status_code=404, detail="Session not found")
-    
-    model_path = Path(model_path)
-    if not model_path.exists():
-        raise HTTPException(status_code=404, detail="Model not found")
-    
-    sessions[session_id]["nesvor_model_path"] = str(model_path)
-    sessions[session_id]["message"] = f"Loaded NeSVoR model: {model_path.name}"
-    
-    return {
-        "session_id": session_id,
-        "message": f"Model loaded: {model_path.name}",
-        "model_path": str(model_path)
-    }
+
 
 
 # ==================== CLEANUP ENDPOINT ====================

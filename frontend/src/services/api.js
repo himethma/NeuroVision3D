@@ -97,25 +97,26 @@ export const healthCheck = async () => {
 };
 
 // NeSVoR reconstruction endpoints
-export const listNesvorModels = async () => {
-    return api.get('/nesvor/models');
-};
-
-export const trainNesvor = async (sessionId, pretrainedModel = null) => {
-    const params = {};
-    if (pretrainedModel) {
-        params.use_pretrained = pretrainedModel;
-    }
-    return api.post(`/nesvor/train/${sessionId}`, null, { params });
+export const trainNesvor = async (sessionId) => {
+    return api.post(`/nesvor/train/${sessionId}`);
 };
 
 export const getReconstructionStatus = async (sessionId) => {
     return api.get(`/nesvor/${sessionId}/status`);
 };
 
-export const loadNesvorModel = async (sessionId, modelPath) => {
-    return api.post(`/nesvor/load/${sessionId}`, null, {
-        params: { model_path: modelPath }
+// Project save/load endpoints
+export const saveProject = async (sessionId) => {
+    return api.get(`/project/save/${sessionId}`, {
+        responseType: 'blob'
+    });
+};
+
+export const loadProject = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/project/load', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
     });
 };
 
