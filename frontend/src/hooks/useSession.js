@@ -21,6 +21,11 @@ export function useSession() {
     const [slices, setSlices] = useState(null);
     const [volumeData, setVolumeData] = useState(null);
 
+    // NeSVoR reconstruction state
+    const [needsReconstruction, setNeedsReconstruction] = useState(false);
+    const [uploadWarnings, setUploadWarnings] = useState([]);
+    const [reconstructionComplete, setReconstructionComplete] = useState(false);
+
     const pollingRef = useRef(null);
 
     const reset = useCallback(() => {
@@ -33,6 +38,9 @@ export function useSession() {
         setAnalysisResult(null);
         setSlices(null);
         setVolumeData(null);
+        setNeedsReconstruction(false);
+        setUploadWarnings([]);
+        setReconstructionComplete(false);
         if (pollingRef.current) {
             clearInterval(pollingRef.current);
             pollingRef.current = null;
@@ -91,9 +99,17 @@ export function useSession() {
             setSessionId(sid);
             setProgress(30);
             setMessage('Files uploaded successfully');
+
+            // Check if reconstruction is needed (missing/low slice count)
+            const needsRecon = response.data.needs_reconstruction || response.data.missing_slices_detected || false;
+            const warnings = response.data.warnings || [];
+
+            setNeedsReconstruction(needsRecon);
+            setUploadWarnings(warnings);
+            setReconstructionComplete(false);
             setStatus('ready');
 
-            return sid;
+            return { sessionId: sid, needsReconstruction: needsRecon, warnings };
         } catch (err) {
             setStatus('error');
             setError(err.response?.data?.detail || err.message);
@@ -190,6 +206,16 @@ export function useSession() {
         };
     }, []);
 
+    const handleReconstructionComplete = useCallback((result) => {
+        setReconstructionComplete(true);
+        setNeedsReconstruction(false);
+        if (result && !result.skipped) {
+            setMessage('Reconstruction complete. Ready for segmentation.');
+        } else {
+            setMessage('Reconstruction skipped. Ready for segmentation.');
+        }
+    }, []);
+
     return {
         sessionId,
         status,
@@ -200,10 +226,14 @@ export function useSession() {
         analysisResult,
         slices,
         volumeData,
+        needsReconstruction,
+        uploadWarnings,
+        reconstructionComplete,
         uploadFiles,
         startSegmentation,
         startAnalysis,
         refreshSlices,
+        handleReconstructionComplete,
         reset,
     };
 }

@@ -8,7 +8,8 @@ export default function ProcessingStatus({
     error,
     onSegment,
     onAnalyze,
-    sessionId
+    sessionId,
+    disabled = false
 }) {
     const getStatusIcon = () => {
         switch (status) {
@@ -88,6 +89,8 @@ export default function ProcessingStatus({
                     <button
                         className="btn btn-primary w-full"
                         onClick={onSegment}
+                        disabled={disabled}
+                        title={disabled ? 'Complete or skip reconstruction first' : ''}
                     >
                         Start Tumor Segmentation
                     </button>

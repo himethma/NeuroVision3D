@@ -5,6 +5,7 @@ import ProcessingStatus from './components/ProcessingStatus';
 import SliceViewer from './components/SliceViewer';
 import Viewer3D from './components/Viewer3D';
 import AnalysisResults from './components/AnalysisResults';
+import ReconstructionPanel from './components/ReconstructionPanel';
 import './App.css';
 
 function App() {
@@ -18,10 +19,13 @@ function App() {
     analysisResult,
     slices,
     volumeData,
+    needsReconstruction,
+    uploadWarnings,
     uploadFiles,
     startSegmentation,
     startAnalysis,
     refreshSlices,
+    handleReconstructionComplete,
     reset,
   } = useSession();
 
@@ -67,7 +71,18 @@ function App() {
             sessionId={sessionId}
             onSegment={startSegmentation}
             onAnalyze={startAnalysis}
+            disabled={needsReconstruction}
           />
+
+          {/* NeSVoR Reconstruction Panel - shown when low slice count detected */}
+          {needsReconstruction && status === 'ready' && (
+            <ReconstructionPanel
+              sessionId={sessionId}
+              needsReconstruction={needsReconstruction}
+              warnings={uploadWarnings}
+              onReconstructionComplete={handleReconstructionComplete}
+            />
+          )}
 
           {segmentationStats && (
             <div className="card stats-card">
