@@ -18,7 +18,7 @@ for %%M in (%MODALITIES%) do (
     echo --- Modality: %%M ---
     set COUNT=0
 
-    for %%F in ("%BASE_DIR%\%%M\BraTS%PATIENT_CODE%_%%M_*.dcm") do (
+    for %%F in ("%BASE_DIR%\%%M\BraTS2021%PATIENT_CODE%_%%M_*.dcm") do (
         set /a COUNT+=1
         set /a MOD=!COUNT! %% 2
 
