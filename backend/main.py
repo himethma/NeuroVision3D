@@ -495,7 +495,7 @@ async def get_analysis_result(session_id: str):
 # ==================== NESVOR RECONSTRUCTION ENDPOINTS ====================
 
 # Directory for NeSVoR model storage
-NESVOR_MODELS_DIR = Path(__file__).parent.parent / "nesvor_models"
+NESVOR_MODELS_DIR = Path(__file__).parent.parent / "models" / "nesvor"
 NESVOR_MODELS_DIR.mkdir(exist_ok=True)
 
 

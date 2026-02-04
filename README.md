@@ -35,7 +35,10 @@ NeuroVision/
 │   │   ├── hooks/              # React hooks
 │   │   └── services/           # API client
 │   └── vite.config.js          # Vite configuration
-├── model_3D_UNet.keras         # Trained segmentation model
+├── models/                     # Machine learning models
+│   ├── unet/
+│   │   └── model_3D_UNet.keras  # Trained segmentation model
+│   └── nesvor/                 # NeSVoR reconstruction models
 └── vllmOutput.json             # Expected LLM output structure
 ```
 

@@ -64,7 +64,7 @@ class ReconstructionResult:
 
 
 # Default model storage directory
-NESVOR_MODELS_DIR = Path(__file__).parent.parent.parent / "nesvor_models"
+NESVOR_MODELS_DIR = Path(__file__).parent.parent.parent / "models" / "nesvor"
 
 
 class NeSVoRReconstructor:

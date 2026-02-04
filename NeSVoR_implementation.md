@@ -150,7 +150,7 @@ import ReconstructionPanel from './components/ReconstructionPanel';
 
 NeSVoR model checkpoints are saved to:
 ```
-d:\NeuroVision\nesvor_models\{session_id}_{timestamp}.pt
+models/nesvor/{session_id}_{timestamp}.pt
 ```
 
 Models can be reused across sessions via the model selection UI.

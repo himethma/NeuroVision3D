@@ -93,7 +93,7 @@ def load_model():
     """Load the 3D UNet model"""
     global _model
     
-    model_path = Path(__file__).parent.parent.parent / "model_3D_UNet.keras"
+    model_path = Path(__file__).parent.parent.parent / "models" / "unet" / "model_3D_UNet.keras"
     
     if not model_path.exists():
         raise FileNotFoundError(f"Model not found at {model_path}")
