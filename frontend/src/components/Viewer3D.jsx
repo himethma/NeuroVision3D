@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { Box, RotateCcw, Pause, Play, Loader, ZoomIn, ZoomOut } from 'lucide-react';
+import { Box, RotateCcw, Pause, Play, Loader, ZoomIn, ZoomOut, Camera } from 'lucide-react';
 import './Viewer3D.css';
 
 // API base URL
@@ -295,6 +295,7 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
     const [error, setError] = useState(null);
     const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
     const controlsRef = useRef();
+    const canvasRef = useRef();
 
     // Toggle handlers for tumor class visibility
     const toggleClass = useCallback((classNum) => {
@@ -343,6 +344,20 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
         setAutoRotate(true);
     }, []);
 
+    const handleCapture = useCallback(() => {
+        if (!canvasRef.current) return;
+
+        // Get the canvas element from the Three.js gl context
+        const canvas = canvasRef.current;
+        const dataUrl = canvas.toDataURL('image/png');
+
+        // Create download link
+        const link = document.createElement('a');
+        link.download = `neurovision-3d-capture-${Date.now()}.png`;
+        link.href = dataUrl;
+        link.click();
+    }, []);
+
     const hasData = volumeData !== null;
 
     return (
@@ -359,6 +374,14 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                         title={autoRotate ? 'Pause rotation' : 'Resume rotation'}
                     >
                         {autoRotate ? <Pause size={18} /> : <Play size={18} />}
+                    </button>
+                    <button
+                        className="btn btn-icon"
+                        onClick={handleCapture}
+                        title="Capture view as PNG"
+                        disabled={!hasData}
+                    >
+                        <Camera size={18} />
                     </button>
                     <button
                         className="btn btn-icon"
@@ -464,8 +487,9 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                 ) : hasData ? (
                     <Canvas
                         camera={{ position: [0, 0, 2], fov: 50 }}
-                        gl={{ antialias: true, alpha: true }}
+                        gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
                         style={{ background: 'linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%)' }}
+                        onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
                     >
                         <ambientLight intensity={0.5} />
                         <VolumeRenderer
