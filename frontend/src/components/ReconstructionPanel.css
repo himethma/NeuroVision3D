@@ -44,6 +44,59 @@
     margin: 4px 0;
 }
 
+/* Slice Info Section */
+.slice-info-section {
+    background: rgba(99, 102, 241, 0.1);
+    border: 1px solid rgba(99, 102, 241, 0.3);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 16px 0;
+}
+
+.slice-info-section h4 {
+    color: #a5b4fc;
+    margin: 0 0 12px 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.slice-info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.slice-info-item {
+    display: flex;
+    flex-direction: column;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 6px;
+    padding: 10px 12px;
+}
+
+.slice-info-item.highlight {
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.slice-info-label {
+    color: #9ca3af;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+}
+
+.slice-info-value {
+    color: #ffffff;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.slice-info-item.highlight .slice-info-value {
+    color: #fca5a5;
+}
+
 .reconstruction-options {
     display: grid;
     gap: 20px;

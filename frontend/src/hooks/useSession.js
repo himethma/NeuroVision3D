@@ -26,6 +26,7 @@ export function useSession() {
     // NeSVoR reconstruction state
     const [needsReconstruction, setNeedsReconstruction] = useState(false);
     const [uploadWarnings, setUploadWarnings] = useState([]);
+    const [validationDetails, setValidationDetails] = useState(null);
     const [reconstructionComplete, setReconstructionComplete] = useState(false);
 
     const pollingRef = useRef(null);
@@ -42,6 +43,7 @@ export function useSession() {
         setVolumeData(null);
         setNeedsReconstruction(false);
         setUploadWarnings([]);
+        setValidationDetails(null);
         setReconstructionComplete(false);
         if (pollingRef.current) {
             clearInterval(pollingRef.current);
@@ -105,9 +107,11 @@ export function useSession() {
             // Check if reconstruction is needed (missing/low slice count)
             const needsRecon = response.data.needs_reconstruction || response.data.missing_slices_detected || false;
             const warnings = response.data.warnings || [];
+            const valDetails = response.data.validation_details || null;
 
             setNeedsReconstruction(needsRecon);
             setUploadWarnings(warnings);
+            setValidationDetails(valDetails);
             setReconstructionComplete(false);
             setStatus('ready');
 
@@ -320,6 +324,7 @@ export function useSession() {
         volumeData,
         needsReconstruction,
         uploadWarnings,
+        validationDetails,
         reconstructionComplete,
         uploadFiles,
         startSegmentation,

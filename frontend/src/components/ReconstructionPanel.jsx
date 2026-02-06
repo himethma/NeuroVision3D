@@ -13,6 +13,7 @@ const ReconstructionPanel = ({
     sessionId,
     needsReconstruction,
     warnings = [],
+    validationDetails = null,
     onReconstructionComplete
 }) => {
     const [status, setStatus] = useState('idle'); // idle, training, complete, error
@@ -80,6 +81,37 @@ const ReconstructionPanel = ({
                     NeSVoR 3D reconstruction can help restore the volume quality.
                 </p>
             </div>
+
+            {/* Structured Validation Info Grid */}
+            {validationDetails && (
+                <div className="slice-info-section">
+                    <h4>📊 Slice Analysis</h4>
+                    <div className="slice-info-grid">
+                        <div className="slice-info-item">
+                            <span className="slice-info-label">Total Coverage</span>
+                            <span className="slice-info-value">{validationDetails.total_coverage_mm} mm</span>
+                        </div>
+                        <div className="slice-info-item">
+                            <span className="slice-info-label">Expected Range</span>
+                            <span className="slice-info-value">
+                                {validationDetails.expected_coverage_range?.[0]} - {validationDetails.expected_coverage_range?.[1]} mm
+                            </span>
+                        </div>
+                        <div className="slice-info-item highlight">
+                            <span className="slice-info-label">Missing Slices</span>
+                            <span className="slice-info-value">~{validationDetails.missing_slice_count} slices</span>
+                        </div>
+                        <div className="slice-info-item">
+                            <span className="slice-info-label">Slice Spacing</span>
+                            <span className="slice-info-value">{validationDetails.slice_spacing_mm} mm</span>
+                        </div>
+                        <div className="slice-info-item highlight">
+                            <span className="slice-info-label">Estimated Gap</span>
+                            <span className="slice-info-value">{validationDetails.estimated_gap_mm} mm</span>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {warnings.length > 0 && (
                 <div className="reconstruction-warnings">

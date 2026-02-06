@@ -22,6 +22,7 @@ function App() {
     volumeData,
     needsReconstruction,
     uploadWarnings,
+    validationDetails,
     uploadFiles,
     startSegmentation,
     startAnalysis,
@@ -119,6 +120,7 @@ function App() {
               sessionId={sessionId}
               needsReconstruction={needsReconstruction}
               warnings={uploadWarnings}
+              validationDetails={validationDetails}
               onReconstructionComplete={handleReconstructionComplete}
             />
           )}

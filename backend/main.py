@@ -192,6 +192,7 @@ async def upload_dicom(
                 all_warnings.extend(t1_result.warning_messages)
         
         # Perform secondary validation with SimpleITK if T2 is available
+        validation_details = None
         if t2_files and t2_has_missing:
             sessions[session_id]["message"] = "Validating T2 slice completeness..."
             validation = validate_slice_completeness(session_data["t2_path"])
@@ -203,6 +204,30 @@ async def upload_dicom(
             }
             if validation.has_missing_slices:
                 session_data["needs_reconstruction"] = True
+            
+            # Build structured validation details for frontend display
+            details = validation.details
+            total_coverage = details.get("total_coverage_mm", 0)
+            spacing = details.get("spacing", (1.0, 1.0, 1.0))
+            slice_spacing = spacing[2] if len(spacing) > 2 else 1.0
+            expected_min, expected_max = 120.0, 200.0  # EXPECTED_BRAIN_COVERAGE_MM
+            
+            # Calculate missing slice count and gap
+            expected_slice_count = validation.expected_slice_count or int(expected_min / slice_spacing)
+            actual_slice_count = validation.actual_slice_count
+            missing_count = max(0, expected_slice_count - actual_slice_count)
+            estimated_gap = missing_count * slice_spacing
+            
+            validation_details = {
+                "total_coverage_mm": round(total_coverage, 1),
+                "expected_coverage_range": [expected_min, expected_max],
+                "actual_slice_count": actual_slice_count,
+                "expected_slice_count": expected_slice_count,
+                "missing_slice_count": missing_count,
+                "slice_spacing_mm": round(slice_spacing, 2),
+                "estimated_gap_mm": round(estimated_gap, 1)
+            }
+            session_data["validation_details"] = validation_details
         
         # Update session data with final status
         session_data["missing_slices_detected"] = missing_slices_detected
@@ -226,6 +251,8 @@ async def upload_dicom(
     }
     if all_warnings:
         response["warnings"] = all_warnings
+    if validation_details:
+        response["validation_details"] = validation_details
     
     return response
 
