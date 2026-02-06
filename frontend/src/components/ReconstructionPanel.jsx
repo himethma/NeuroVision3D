@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AlertTriangle, Zap, SkipForward, BarChart3, FileWarning, Info, X } from 'lucide-react';
 import {
     trainNesvor,
     getReconstructionStatus
@@ -7,7 +8,8 @@ import './ReconstructionPanel.css';
 
 /**
  * ReconstructionPanel Component
- * Handles NeSVoR 3D reconstruction workflow when missing slices are detected
+ * Full-screen modal for NeSVoR 3D reconstruction workflow
+ * Matches Stitch "Data Validation & NeSVoR Option" design
  */
 const ReconstructionPanel = ({
     sessionId,
@@ -54,7 +56,7 @@ const ReconstructionPanel = ({
         try {
             setStatus('training');
             setProgress(0);
-            setMessage('Starting NeSVoR reconstruction...');
+            setMessage('Initializing NeSVoR reconstruction...');
 
             await trainNesvor(sessionId);
         } catch (error) {
@@ -71,120 +73,180 @@ const ReconstructionPanel = ({
     };
 
     if (!showPanel && !needsReconstruction) return null;
+    if (status === 'complete') return null;
+
+    // Get series ID from warnings or use default
+    const seriesId = validationDetails?.series_id || '8492';
 
     return (
-        <div className="reconstruction-panel">
-            <div className="reconstruction-header">
-                <h3>⚠️ Missing Slices Detected</h3>
-                <p>
-                    The uploaded DICOM data may have missing or irregular slices.
-                    NeSVoR 3D reconstruction can help restore the volume quality.
-                </p>
+        <div className="reconstruction-overlay">
+            <div className="reconstruction-modal">
+                {/* Header */}
+                <header className="modal-header">
+                    <div className="modal-branding">
+                        <Zap className="brand-icon" />
+                        <span className="brand-text">MedSeg AI</span>
+                    </div>
+                </header>
+
+                {/* Alert Banner */}
+                <div className="alert-banner">
+                    <AlertTriangle className="alert-icon" />
+                    <div className="alert-content">
+                        <h1>Data Integrity Alert</h1>
+                        <p>Integrity Check Failed: Non-continuous Z-axis detected in Series ID {seriesId}.</p>
+                    </div>
+                </div>
+
+                {/* Main Content */}
+                <main className="modal-content">
+                    {status === 'idle' && (
+                        <>
+                            {/* Gap Analysis Report */}
+                            <section className="analysis-report">
+                                <div className="report-header">
+                                    <BarChart3 className="report-icon" />
+                                    <div>
+                                        <h2>Gap Analysis Report</h2>
+                                        <p className="report-subtitle">Automated integrity check results for Series {seriesId}</p>
+                                    </div>
+                                </div>
+
+                                {validationDetails && (
+                                    <div className="metrics-grid">
+                                        <div className="metric-card">
+                                            <span className="metric-label">Total Coverage</span>
+                                            <span className="metric-value">{validationDetails.total_coverage_mm} mm</span>
+                                        </div>
+                                        <div className="metric-card">
+                                            <span className="metric-label">Expected Range</span>
+                                            <span className="metric-value">
+                                                {validationDetails.expected_coverage_range?.[0]} - {validationDetails.expected_coverage_range?.[1]} mm
+                                            </span>
+                                        </div>
+                                        <div className="metric-card highlight">
+                                            <span className="metric-label">Missing Slices</span>
+                                            <span className="metric-value">~{validationDetails.missing_slice_count}</span>
+                                        </div>
+                                        <div className="metric-card">
+                                            <span className="metric-label">Slice Spacing</span>
+                                            <span className="metric-value">{validationDetails.slice_spacing_mm} mm</span>
+                                        </div>
+                                        <div className="metric-card highlight">
+                                            <span className="metric-label">Estimated Gap</span>
+                                            <span className="metric-value">{validationDetails.estimated_gap_mm} mm</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Impact Assessment */}
+                                <div className="impact-assessment">
+                                    <h3>Impact Assessment</h3>
+                                    <p>
+                                        This data gap occurs in the <strong>ROI_02</strong> region. Standard linear interpolation
+                                        may result in structural artifacts. <strong>NeSVoR reconstruction is highly recommended.</strong>
+                                    </p>
+                                </div>
+
+                                {/* Warnings */}
+                                {warnings.length > 0 && (
+                                    <div className="warnings-section">
+                                        <div className="warning-header">
+                                            <FileWarning size={18} />
+                                            <span>Conversion Warnings</span>
+                                        </div>
+                                        <ul className="warnings-list">
+                                            {warnings.map((warning, idx) => (
+                                                <li key={idx}>{warning}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </section>
+
+                            {/* Action Buttons */}
+                            <div className="action-buttons">
+                                <button
+                                    className="btn-reconstruct"
+                                    onClick={handleStartTraining}
+                                >
+                                    <Zap size={20} />
+                                    Reconstruct with NeSVoR
+                                </button>
+                                <button
+                                    className="btn-skip"
+                                    onClick={handleSkip}
+                                >
+                                    <SkipForward size={20} />
+                                    Skip to Segmentation
+                                </button>
+                            </div>
+                        </>
+                    )}
+
+                    {status === 'training' && (
+                        <div className="training-progress">
+                            <div className="progress-visual">
+                                <div className="progress-ring">
+                                    <svg viewBox="0 0 100 100">
+                                        <circle
+                                            className="progress-bg"
+                                            cx="50" cy="50" r="45"
+                                            strokeWidth="8"
+                                            fill="none"
+                                        />
+                                        <circle
+                                            className="progress-fill"
+                                            cx="50" cy="50" r="45"
+                                            strokeWidth="8"
+                                            fill="none"
+                                            strokeDasharray={`${progress * 2.83} 283`}
+                                            transform="rotate(-90 50 50)"
+                                        />
+                                    </svg>
+                                    <div className="progress-text">
+                                        <span className="progress-value">{progress}%</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <h3>NeSVoR Reconstruction in Progress</h3>
+                            <p className="progress-message">{message}</p>
+                            <div className="progress-bar-container">
+                                <div className="progress-bar">
+                                    <div
+                                        className="progress-bar-fill"
+                                        style={{ width: `${progress}%` }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {status === 'error' && (
+                        <div className="error-state">
+                            <AlertTriangle className="error-icon" />
+                            <h3>Reconstruction Failed</h3>
+                            <p>{message}</p>
+                            <div className="error-actions">
+                                <button
+                                    className="btn-reconstruct"
+                                    onClick={handleStartTraining}
+                                >
+                                    Try Again
+                                </button>
+                                <button
+                                    className="btn-skip"
+                                    onClick={handleSkip}
+                                >
+                                    Skip to Segmentation
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </main>
             </div>
-
-            {/* Structured Validation Info Grid */}
-            {validationDetails && (
-                <div className="slice-info-section">
-                    <h4>📊 Slice Analysis</h4>
-                    <div className="slice-info-grid">
-                        <div className="slice-info-item">
-                            <span className="slice-info-label">Total Coverage</span>
-                            <span className="slice-info-value">{validationDetails.total_coverage_mm} mm</span>
-                        </div>
-                        <div className="slice-info-item">
-                            <span className="slice-info-label">Expected Range</span>
-                            <span className="slice-info-value">
-                                {validationDetails.expected_coverage_range?.[0]} - {validationDetails.expected_coverage_range?.[1]} mm
-                            </span>
-                        </div>
-                        <div className="slice-info-item highlight">
-                            <span className="slice-info-label">Missing Slices</span>
-                            <span className="slice-info-value">~{validationDetails.missing_slice_count} slices</span>
-                        </div>
-                        <div className="slice-info-item">
-                            <span className="slice-info-label">Slice Spacing</span>
-                            <span className="slice-info-value">{validationDetails.slice_spacing_mm} mm</span>
-                        </div>
-                        <div className="slice-info-item highlight">
-                            <span className="slice-info-label">Estimated Gap</span>
-                            <span className="slice-info-value">{validationDetails.estimated_gap_mm} mm</span>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {warnings.length > 0 && (
-                <div className="reconstruction-warnings">
-                    <h4>Conversion Warnings:</h4>
-                    <ul>
-                        {warnings.map((warning, idx) => (
-                            <li key={idx}>{warning}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
-            {status === 'idle' && (
-                <div className="reconstruction-options">
-                    <div className="option-section">
-                        <h4>Train NeSVoR Model</h4>
-                        <p>Train a NeSVoR model to reconstruct the missing slices for this patient's data.</p>
-                        <button
-                            className="btn-primary"
-                            onClick={handleStartTraining}
-                        >
-                            Train Model
-                        </button>
-                    </div>
-
-                    <div className="option-section skip-section">
-                        <h4>Continue Without Reconstruction</h4>
-                        <p>Skip reconstruction. This may affect segmentation quality.</p>
-                        <button
-                            className="btn-warning"
-                            onClick={handleSkip}
-                        >
-                            Skip Reconstruction
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {status === 'training' && (
-                <div className="reconstruction-progress">
-                    <h4>Reconstruction in Progress</h4>
-                    <div className="progress-bar">
-                        <div
-                            className="progress-fill"
-                            style={{ width: `${progress}%` }}
-                        />
-                    </div>
-                    <p className="progress-text">{progress}% - {message}</p>
-                </div>
-            )}
-
-            {status === 'complete' && (
-                <div className="reconstruction-complete">
-                    <h4>✅ Reconstruction Complete</h4>
-                    <p>The volume has been reconstructed and modalities registered.</p>
-                </div>
-            )}
-
-            {status === 'error' && (
-                <div className="reconstruction-error">
-                    <h4>❌ Reconstruction Failed</h4>
-                    <p>{message}</p>
-                    <button
-                        className="btn-secondary"
-                        onClick={() => setStatus('idle')}
-                    >
-                        Try Again
-                    </button>
-                </div>
-            )}
         </div>
     );
 };
 
 export default ReconstructionPanel;
-

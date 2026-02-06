@@ -9,7 +9,8 @@ export default function ProcessingStatus({
     onSegment,
     onAnalyze,
     sessionId,
-    disabled = false
+    disabled = false,
+    showAnalyze = true
 }) {
     const getStatusIcon = () => {
         switch (status) {
@@ -96,7 +97,7 @@ export default function ProcessingStatus({
                     </button>
                 )}
 
-                {status === 'segmentation_complete' && (
+                {status === 'segmentation_complete' && showAnalyze && (
                     <button
                         className="btn btn-primary w-full"
                         onClick={onAnalyze}
