@@ -91,7 +91,11 @@
     cursor: pointer;
     font-size: 0.875rem;
     color: var(--text-secondary);
-    transition: color var(--transition-fast);
+    transition: all var(--transition-fast);
+    padding: var(--space-xs) var(--space-sm);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
 }
 
 .toggle-item:hover {
@@ -124,6 +128,44 @@
 .toggle-color.enhancing {
     background: #ffff00;
     box-shadow: 0 0 6px #ffff00;
+}
+
+/* Interactive toggle item - active state */
+.toggle-item.active {
+    color: var(--text-primary);
+    background: rgba(99, 102, 241, 0.1);
+    border-color: var(--primary);
+}
+
+.toggle-item:not(.active) {
+    opacity: 0.6;
+}
+
+.toggle-item:not(.active):hover {
+    opacity: 0.8;
+}
+
+/* Toggle action buttons (Show All / Hide All) */
+.toggle-actions {
+    display: flex;
+    gap: var(--space-xs);
+    margin-left: auto;
+}
+
+.toggle-action-btn {
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.toggle-action-btn:hover {
+    border-color: var(--primary);
+    color: var(--text-primary);
 }
 
 /* Canvas Container */

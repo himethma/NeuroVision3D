@@ -31,6 +31,7 @@ uniform sampler3D maskTexture;
 uniform vec3 volumeSize;
 uniform float brightness;
 uniform float contrast;
+uniform bool selectedClasses[4]; // Index 0 unused, 1-3 for tumor classes
 
 varying vec3 vOrigin;
 varying vec3 vDirection;
@@ -82,19 +83,20 @@ void main() {
         float maskValue = texture(maskTexture, texCoord).r * 255.0;
         
         // Check for tumor regions - these get priority in MIP
-        if (maskValue > 0.5 && maskValue < 1.5) {
+        // Only render if the corresponding class is selected
+        if (maskValue > 0.5 && maskValue < 1.5 && selectedClasses[1]) {
             // Necrotic/Core (mask = 1)
             if (intensity > tumorIntensity * 0.5 || tumorIntensity == 0.0) {
                 tumorIntensity = max(tumorIntensity, intensity);
                 tumorColor = necroticColor;
             }
-        } else if (maskValue > 1.5 && maskValue < 2.5) {
+        } else if (maskValue > 1.5 && maskValue < 2.5 && selectedClasses[2]) {
             // Edema (mask = 2)
             if (intensity > tumorIntensity * 0.3 || tumorIntensity == 0.0) {
                 tumorIntensity = max(tumorIntensity, intensity);
                 tumorColor = edemaColor;
             }
-        } else if (maskValue > 2.5 && maskValue < 3.5) {
+        } else if (maskValue > 2.5 && maskValue < 3.5 && selectedClasses[3]) {
             // Enhancing (mask = 3)
             if (intensity > tumorIntensity * 0.5 || tumorIntensity == 0.0) {
                 tumorIntensity = max(tumorIntensity, intensity);
@@ -135,7 +137,7 @@ void main() {
 `;
 
 // Volume rendering component
-function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
+function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClasses }) {
     const meshRef = useRef();
     const { camera } = useThree();
     const texturesRef = useRef({ volume: null, mask: null });
@@ -207,7 +209,8 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
             maskTexture: { value: mskTexture },
             volumeSize: { value: new THREE.Vector3(width, height, depth) },
             brightness: { value: 0.0 },
-            contrast: { value: 1.2 }
+            contrast: { value: 1.2 },
+            selectedClasses: { value: [false, true, true, true] } // Default all enabled
         };
 
         return {
@@ -241,6 +244,18 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate }) {
         camera.position.set(0, 0, 2);
         camera.lookAt(0, 0, 0);
     }, [camera]);
+
+    // Update selectedClasses uniform when state changes
+    useEffect(() => {
+        if (uniforms && uniforms.selectedClasses) {
+            uniforms.selectedClasses.value = [
+                false,  // Index 0 unused
+                selectedClasses[1],
+                selectedClasses[2],
+                selectedClasses[3]
+            ];
+        }
+    }, [selectedClasses, uniforms]);
 
     if (!uniforms) return null;
 
@@ -278,7 +293,21 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
     const [volumeData, setVolumeData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
     const controlsRef = useRef();
+
+    // Toggle handlers for tumor class visibility
+    const toggleClass = useCallback((classNum) => {
+        setSelectedClasses(prev => ({ ...prev, [classNum]: !prev[classNum] }));
+    }, []);
+
+    const showAllClasses = useCallback(() => {
+        setSelectedClasses({ 1: true, 2: true, 3: true });
+    }, []);
+
+    const hideAllClasses = useCallback(() => {
+        setSelectedClasses({ 1: false, 2: false, 3: false });
+    }, []);
 
     // Fetch volume texture data when segmentation is complete
     useEffect(() => {
@@ -380,22 +409,41 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                 </div>
             </div>
 
-            {/* Tumor Legend */}
+            {/* Tumor Class Toggles */}
             <div className="class-toggles">
                 <span className="selector-label">Tumor:</span>
                 <div className="toggle-buttons">
-                    <div className="legend-item">
+                    <label className={`toggle-item ${selectedClasses[1] ? 'active' : ''}`}>
+                        <input
+                            type="checkbox"
+                            checked={selectedClasses[1]}
+                            onChange={() => toggleClass(1)}
+                        />
                         <span className="toggle-color necrotic"></span>
                         <span>Necrotic</span>
-                    </div>
-                    <div className="legend-item">
+                    </label>
+                    <label className={`toggle-item ${selectedClasses[2] ? 'active' : ''}`}>
+                        <input
+                            type="checkbox"
+                            checked={selectedClasses[2]}
+                            onChange={() => toggleClass(2)}
+                        />
                         <span className="toggle-color edema"></span>
                         <span>Edema</span>
-                    </div>
-                    <div className="legend-item">
+                    </label>
+                    <label className={`toggle-item ${selectedClasses[3] ? 'active' : ''}`}>
+                        <input
+                            type="checkbox"
+                            checked={selectedClasses[3]}
+                            onChange={() => toggleClass(3)}
+                        />
                         <span className="toggle-color enhancing"></span>
                         <span>Enhancing</span>
-                    </div>
+                    </label>
+                </div>
+                <div className="toggle-actions">
+                    <button className="toggle-action-btn" onClick={showAllClasses}>Show All</button>
+                    <button className="toggle-action-btn" onClick={hideAllClasses}>Hide All</button>
                 </div>
             </div>
 
@@ -424,6 +472,7 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                             volumeData={volumeData}
                             selectedModality={selectedModality}
                             autoRotate={autoRotate}
+                            selectedClasses={selectedClasses}
                         />
                         <Controls autoRotate={autoRotate} controlsRef={controlsRef} />
                     </Canvas>
