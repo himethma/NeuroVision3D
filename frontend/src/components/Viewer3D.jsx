@@ -287,28 +287,25 @@ function Controls({ autoRotate, controlsRef }) {
     );
 }
 
-export default function Viewer3D({ sessionId, volumeData: segmentationComplete }) {
-    const [selectedModality, setSelectedModality] = useState('flair');
+export default function Viewer3D({
+    sessionId,
+    volumeData: segmentationComplete,
+    selectedModality,
+    setSelectedModality,
+    selectedClasses,
+    toggleClass,
+    showAllClasses,
+    hideAllClasses,
+    availableModalities = ['flair', 't1ce']
+}) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
     const controlsRef = useRef();
     const canvasRef = useRef();
 
-    // Toggle handlers for tumor class visibility
-    const toggleClass = useCallback((classNum) => {
-        setSelectedClasses(prev => ({ ...prev, [classNum]: !prev[classNum] }));
-    }, []);
-
-    const showAllClasses = useCallback(() => {
-        setSelectedClasses({ 1: true, 2: true, 3: true });
-    }, []);
-
-    const hideAllClasses = useCallback(() => {
-        setSelectedClasses({ 1: false, 2: false, 3: false });
-    }, []);
+    // Fetch volume texture data when segmentation is complete
 
     // Fetch volume texture data when segmentation is complete
     useEffect(() => {
@@ -411,7 +408,7 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                     >
                         T1ce
                     </button>
-                    {volumeData?.available_modalities?.includes('t2') && (
+                    {availableModalities?.includes('t2') && (
                         <button
                             className={`modality-btn ${selectedModality === 't2' ? 'active' : ''}`}
                             onClick={() => setSelectedModality('t2')}
@@ -420,7 +417,7 @@ export default function Viewer3D({ sessionId, volumeData: segmentationComplete }
                             T2
                         </button>
                     )}
-                    {volumeData?.available_modalities?.includes('t1') && (
+                    {availableModalities?.includes('t1') && (
                         <button
                             className={`modality-btn ${selectedModality === 't1' ? 'active' : ''}`}
                             onClick={() => setSelectedModality('t1')}

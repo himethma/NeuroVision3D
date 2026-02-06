@@ -442,7 +442,11 @@ async def get_orthogonal_slices(
     session_id: str,
     axial: Optional[int] = None,
     coronal: Optional[int] = None,
-    sagittal: Optional[int] = None
+    sagittal: Optional[int] = None,
+    modality: str = "flair",
+    class_1: bool = True,
+    class_2: bool = True,
+    class_3: bool = True
 ):
     """Get orthogonal slices (axial, coronal, sagittal)"""
     from services.visualization import get_orthogonal_slices
@@ -465,11 +469,19 @@ async def get_orthogonal_slices(
         if sagittal is not None:
             slice_indices["sagittal"] = sagittal
     
+    # Build selected_classes list
+    selected_classes = [class_1, class_2, class_3]
+    
     try:
-        slices = await get_orthogonal_slices(session_id, sessions, RESULTS_DIR, slice_indices)
+        slices = await get_orthogonal_slices(
+            session_id, sessions, RESULTS_DIR, slice_indices,
+            modality=modality,
+            selected_classes=selected_classes
+        )
         return slices
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 
 # ==================== ANALYSIS ENDPOINTS ====================

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Brain, Download, RefreshCw, Eye, MessageSquare, Box } from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
@@ -150,6 +150,50 @@ function MRIViewTab({
     onSegment,
     onRefreshSlices
 }) {
+    // Shared state for modality and tumor class visibility
+    const [selectedModality, setSelectedModality] = useState('flair');
+    const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
+    const [availableModalities, setAvailableModalities] = useState(['flair', 't1ce']);
+
+    // Update available modalities when volumeData loads
+    useEffect(() => {
+        if (volumeData?.available_modalities) {
+            setAvailableModalities(volumeData.available_modalities);
+        }
+    }, [volumeData]);
+
+    // Toggle handlers
+    const toggleClass = useCallback((classNum) => {
+        setSelectedClasses(prev => ({ ...prev, [classNum]: !prev[classNum] }));
+    }, []);
+
+    const showAllClasses = useCallback(() => {
+        setSelectedClasses({ 1: true, 2: true, 3: true });
+    }, []);
+
+    const hideAllClasses = useCallback(() => {
+        setSelectedClasses({ 1: false, 2: false, 3: false });
+    }, []);
+
+    // Wrapper for refreshSlices that includes modality and classes
+    const handleRefreshSlices = useCallback((indices) => {
+        if (onRefreshSlices) {
+            onRefreshSlices(indices, selectedModality, selectedClasses);
+        }
+    }, [onRefreshSlices, selectedModality, selectedClasses]);
+
+    // Refresh slices when modality or classes change
+    useEffect(() => {
+        if (slices?.slices && onRefreshSlices) {
+            const currentIndices = {
+                axial: slices.slices.axial?.index,
+                coronal: slices.slices.coronal?.index,
+                sagittal: slices.slices.sagittal?.index
+            };
+            onRefreshSlices(currentIndices, selectedModality, selectedClasses);
+        }
+    }, [selectedModality, selectedClasses]); // eslint-disable-line react-hooks/exhaustive-deps
+
     return (
         <div className="mri-view-tab">
             <aside className="mri-sidebar">
@@ -195,19 +239,34 @@ function MRIViewTab({
                         <Box size={20} />
                         <h3>3D Volumetric Render</h3>
                     </div>
-                    <Viewer3D sessionId={sessionId} volumeData={volumeData} />
+                    <Viewer3D
+                        sessionId={sessionId}
+                        volumeData={volumeData}
+                        selectedModality={selectedModality}
+                        setSelectedModality={setSelectedModality}
+                        selectedClasses={selectedClasses}
+                        toggleClass={toggleClass}
+                        showAllClasses={showAllClasses}
+                        hideAllClasses={hideAllClasses}
+                        availableModalities={availableModalities}
+                    />
                 </div>
 
                 <div className="orthogonal-section">
                     <div className="section-header">
                         <h3>Orthogonal Views</h3>
                     </div>
-                    <SliceViewer slices={slices} onRefresh={onRefreshSlices} />
+                    <SliceViewer
+                        slices={slices}
+                        onRefresh={handleRefreshSlices}
+                        selectedClasses={selectedClasses}
+                    />
                 </div>
             </div>
         </div>
     );
 }
+
 
 function AIAnalysisTab({
     sessionId,

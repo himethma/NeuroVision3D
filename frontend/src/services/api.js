@@ -67,15 +67,21 @@ export const getVolumeData = async (sessionId) => {
     return api.get(`/visualize/${sessionId}/volume`);
 };
 
-export const getOrthogonalSlices = async (sessionId, sliceIndices = null) => {
-    const params = {};
+export const getOrthogonalSlices = async (sessionId, sliceIndices = null, modality = 'flair', selectedClasses = null) => {
+    const params = { modality };
     if (sliceIndices) {
         if (sliceIndices.axial !== undefined) params.axial = sliceIndices.axial;
         if (sliceIndices.coronal !== undefined) params.coronal = sliceIndices.coronal;
         if (sliceIndices.sagittal !== undefined) params.sagittal = sliceIndices.sagittal;
     }
+    if (selectedClasses) {
+        params.class_1 = selectedClasses[1] ?? true;
+        params.class_2 = selectedClasses[2] ?? true;
+        params.class_3 = selectedClasses[3] ?? true;
+    }
     return api.get(`/visualize/${sessionId}/slices`, { params });
 };
+
 
 // Analysis endpoints
 export const runAnalysis = async (sessionId) => {

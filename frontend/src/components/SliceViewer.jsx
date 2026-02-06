@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Layers, Eye, EyeOff } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import './SliceViewer.css';
 
-export default function SliceViewer({ slices, onRefresh }) {
-    const [showOverlay, setShowOverlay] = useState(true);
+export default function SliceViewer({ slices, onRefresh, selectedClasses = { 1: true, 2: true, 3: true } }) {
     const [sliceIndices, setSliceIndices] = useState({
         axial: slices?.slices?.axial?.index || 64,
         coronal: slices?.slices?.coronal?.index || 64,
@@ -58,6 +57,13 @@ export default function SliceViewer({ slices, onRefresh }) {
     const { axial, coronal, sagittal } = slices.slices;
     const colormap = slices.colormap;
 
+    // Map class IDs to their visibility
+    const classVisibility = {
+        '1': selectedClasses[1],
+        '2': selectedClasses[2],
+        '3': selectedClasses[3]
+    };
+
     return (
         <div className="card slice-viewer">
             <div className="card-header">
@@ -65,24 +71,27 @@ export default function SliceViewer({ slices, onRefresh }) {
                     <Layers size={20} />
                     Orthogonal Views
                 </h3>
-                <button
-                    className="btn btn-icon"
-                    onClick={() => setShowOverlay(!showOverlay)}
-                    title={showOverlay ? 'Hide tumor overlay' : 'Show tumor overlay'}
-                >
-                    {showOverlay ? <Eye size={18} /> : <EyeOff size={18} />}
-                </button>
             </div>
 
             <div className="legend">
                 {Object.entries(colormap).map(([id, info]) => (
                     id !== '0' && (
-                        <div key={id} className="legend-item">
+                        <div
+                            key={id}
+                            className={`legend-item ${classVisibility[id] === false ? 'hidden-class' : ''}`}
+                        >
                             <span
                                 className="legend-color"
-                                style={{ backgroundColor: info.color }}
+                                style={{
+                                    backgroundColor: info.color,
+                                    opacity: classVisibility[id] === false ? 0.3 : 1
+                                }}
                             />
-                            <span className="legend-label">{info.name}</span>
+                            <span className="legend-label" style={{
+                                opacity: classVisibility[id] === false ? 0.5 : 1
+                            }}>
+                                {info.name}
+                            </span>
                         </div>
                     )
                 ))}
@@ -101,13 +110,11 @@ export default function SliceViewer({ slices, onRefresh }) {
                             alt="Axial brain slice"
                             className="slice-image"
                         />
-                        {showOverlay && (
-                            <img
-                                src={`data:image/png;base64,${axial.mask}`}
-                                alt="Axial tumor mask"
-                                className="slice-overlay"
-                            />
-                        )}
+                        <img
+                            src={`data:image/png;base64,${axial.mask}`}
+                            alt="Axial tumor mask"
+                            className="slice-overlay"
+                        />
                     </div>
                     <input
                         type="range"
@@ -131,13 +138,11 @@ export default function SliceViewer({ slices, onRefresh }) {
                             alt="Coronal brain slice"
                             className="slice-image"
                         />
-                        {showOverlay && (
-                            <img
-                                src={`data:image/png;base64,${coronal.mask}`}
-                                alt="Coronal tumor mask"
-                                className="slice-overlay"
-                            />
-                        )}
+                        <img
+                            src={`data:image/png;base64,${coronal.mask}`}
+                            alt="Coronal tumor mask"
+                            className="slice-overlay"
+                        />
                     </div>
                     <input
                         type="range"
@@ -161,13 +166,11 @@ export default function SliceViewer({ slices, onRefresh }) {
                             alt="Sagittal brain slice"
                             className="slice-image"
                         />
-                        {showOverlay && (
-                            <img
-                                src={`data:image/png;base64,${sagittal.mask}`}
-                                alt="Sagittal tumor mask"
-                                className="slice-overlay"
-                            />
-                        )}
+                        <img
+                            src={`data:image/png;base64,${sagittal.mask}`}
+                            alt="Sagittal tumor mask"
+                            className="slice-overlay"
+                        />
                     </div>
                     <input
                         type="range"

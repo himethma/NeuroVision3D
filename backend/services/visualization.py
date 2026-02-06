@@ -128,10 +128,20 @@ async def get_orthogonal_slices(
     session_id: str,
     sessions: dict,
     results_dir: Path,
-    slice_indices: Optional[Dict[str, int]] = None
+    slice_indices: Optional[Dict[str, int]] = None,
+    modality: str = "flair",
+    selected_classes: Optional[List[bool]] = None
 ) -> Dict[str, Any]:
     """
     Get orthogonal slices (axial, coronal, sagittal) at specified positions
+    
+    Args:
+        session_id: Session identifier
+        sessions: Session storage dict
+        results_dir: Path to results directory
+        slice_indices: Optional dict with axial, coronal, sagittal indices
+        modality: Which modality to display ('flair', 't1ce', 't2', 't1')
+        selected_classes: List of 3 booleans for [class1, class2, class3] visibility
     """
     session = sessions[session_id]
     mask_path = session.get("mask_path")
@@ -144,21 +154,38 @@ async def get_orthogonal_slices(
     mask = mask_nii.get_fdata().astype(np.int8)
     print(f"Loaded mask with shape: {mask.shape}, dtype: {mask.dtype}")
     
-    # Load modality (works for both nifti and dicom types now)
-    if "flair_path" in session and Path(session["flair_path"]).exists():
-        flair_nii = nib.load(session["flair_path"])
-        flair = flair_nii.get_fdata()
-        print(f"Loaded flair with shape: {flair.shape}, dtype: {flair.dtype}")
+    # Load selected modality
+    modality_key = f"{modality}_path"
+    if modality_key in session and Path(session[modality_key]).exists():
+        vol_nii = nib.load(session[modality_key])
+        vol = vol_nii.get_fdata()
+        print(f"Loaded {modality} with shape: {vol.shape}, dtype: {vol.dtype}")
         
-        # Handle shape mismatch - resize flair to match mask if needed
-        if flair.shape != mask.shape:
-            print(f"Shape mismatch detected! Mask: {mask.shape}, Flair: {flair.shape}")
-            # Use scipy to resize flair to match mask dimensions
-            zoom_factors = [m / f for m, f in zip(mask.shape, flair.shape)]
-            flair = scipy.ndimage.zoom(flair, zoom_factors, order=1)
-            print(f"Resized flair to: {flair.shape}")
+        # Handle shape mismatch - resize to match mask if needed
+        if vol.shape != mask.shape:
+            print(f"Shape mismatch detected! Mask: {mask.shape}, {modality}: {vol.shape}")
+            zoom_factors = [m / v for m, v in zip(mask.shape, vol.shape)]
+            vol = scipy.ndimage.zoom(vol, zoom_factors, order=1)
+            print(f"Resized {modality} to: {vol.shape}")
+    elif "flair_path" in session and Path(session["flair_path"]).exists():
+        # Fallback to FLAIR if requested modality not available
+        flair_nii = nib.load(session["flair_path"])
+        vol = flair_nii.get_fdata()
+        print(f"Fallback to flair with shape: {vol.shape}")
+        if vol.shape != mask.shape:
+            zoom_factors = [m / v for m, v in zip(mask.shape, vol.shape)]
+            vol = scipy.ndimage.zoom(vol, zoom_factors, order=1)
     else:
-        flair = np.zeros_like(mask, dtype=np.float32)
+        vol = np.zeros_like(mask, dtype=np.float32)
+    
+    # Filter mask based on selected_classes (if provided)
+    # selected_classes is [class1_visible, class2_visible, class3_visible]
+    if selected_classes is not None:
+        filtered_mask = np.zeros_like(mask)
+        for class_idx in range(1, 4):  # Classes 1, 2, 3
+            if len(selected_classes) >= class_idx and selected_classes[class_idx - 1]:
+                filtered_mask[mask == class_idx] = class_idx
+        mask = filtered_mask
     
     # Default to center slices
     if slice_indices is None:
@@ -181,7 +208,7 @@ async def get_orthogonal_slices(
     # Axial (z-plane)
     z = min(slice_indices.get("axial", mask.shape[2]//2), mask.shape[2]-1)
     slices["axial"] = {
-        "brain": array_to_base64_image(flair[:, :, z]),
+        "brain": array_to_base64_image(vol[:, :, z]),
         "mask": array_to_base64_image(mask[:, :, z], tumor_colormap),
         "index": z,
         "max_index": mask.shape[2] - 1
@@ -190,7 +217,7 @@ async def get_orthogonal_slices(
     # Coronal (y-plane)
     y = min(slice_indices.get("coronal", mask.shape[1]//2), mask.shape[1]-1)
     slices["coronal"] = {
-        "brain": array_to_base64_image(flair[:, y, :]),
+        "brain": array_to_base64_image(vol[:, y, :]),
         "mask": array_to_base64_image(mask[:, y, :], tumor_colormap),
         "index": y,
         "max_index": mask.shape[1] - 1
@@ -199,7 +226,7 @@ async def get_orthogonal_slices(
     # Sagittal (x-plane)
     x = min(slice_indices.get("sagittal", mask.shape[0]//2), mask.shape[0]-1)
     slices["sagittal"] = {
-        "brain": array_to_base64_image(flair[x, :, :]),
+        "brain": array_to_base64_image(vol[x, :, :]),
         "mask": array_to_base64_image(mask[x, :, :], tumor_colormap),
         "index": x,
         "max_index": mask.shape[0] - 1
@@ -208,6 +235,7 @@ async def get_orthogonal_slices(
     return {
         "slices": slices,
         "dimensions": list(mask.shape),
+        "modality": modality,
         "colormap": {
             "0": {"name": "Background", "color": "#000000"},
             "1": {"name": "Necrotic/Core", "color": "#FF0000"},
@@ -215,6 +243,7 @@ async def get_orthogonal_slices(
             "3": {"name": "Enhancing", "color": "#FFFF00"}
         }
     }
+
 
 
 async def get_tumor_slices_for_llm(

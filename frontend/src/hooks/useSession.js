@@ -192,16 +192,17 @@ export function useSession() {
         }
     }, [sessionId, pollStatus]);
 
-    const refreshSlices = useCallback(async (sliceIndices) => {
+    const refreshSlices = useCallback(async (sliceIndices, modality = 'flair', selectedClasses = null) => {
         if (!sessionId) return;
 
         try {
-            const response = await getOrthogonalSlices(sessionId, sliceIndices);
+            const response = await getOrthogonalSlices(sessionId, sliceIndices, modality, selectedClasses);
             setSlices(response.data);
         } catch (err) {
             console.error('Failed to refresh slices:', err);
         }
     }, [sessionId]);
+
 
     // Cleanup on unmount
     useEffect(() => {
