@@ -77,6 +77,13 @@ async def get_volume_for_visualization(
     # Create brain mask (non-zero voxels in either modality)
     brain_mask = ((flair_ds > flair_ds.max() * 0.1) | (t1ce_ds > t1ce_ds.max() * 0.1)).astype(np.uint8)
     
+    # Build available modalities list
+    available_modalities = ["flair", "t1ce"]  # Always available
+    if "t2_path" in session and Path(session["t2_path"]).exists():
+        available_modalities.append("t2")
+    if "t1_path" in session and Path(session["t1_path"]).exists():
+        available_modalities.append("t1")
+    
     return {
         "dimensions": list(mask_ds.shape),
         "original_dimensions": list(mask.shape),
@@ -89,7 +96,8 @@ async def get_volume_for_visualization(
             1: "NECROTIC/CORE", 
             2: "EDEMA",
             3: "ENHANCING"
-        }
+        },
+        "available_modalities": available_modalities
     }
 
 
