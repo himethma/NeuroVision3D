@@ -52,13 +52,20 @@ function DashboardPage() {
         return null; // Will redirect via useEffect
     }
 
-    if (needsReconstruction && status === 'ready') {
+    const showReconstructionPanel = needsReconstruction
+        && !['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
+
+    if (showReconstructionPanel) {
         return (
             <ReconstructionPanel
                 sessionId={sessionId}
                 needsReconstruction={needsReconstruction}
                 warnings={uploadWarnings}
                 validationDetails={validationDetails}
+                segmentationStatus={status}
+                segmentationProgress={progress}
+                segmentationMessage={message}
+                segmentationError={error}
                 onReconstructionComplete={handleReconstructionComplete}
             />
         );

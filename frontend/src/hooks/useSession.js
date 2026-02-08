@@ -51,7 +51,7 @@ export function useSession() {
         }
     }, []);
 
-    const pollStatus = useCallback(async (sid, targetStatus, onComplete) => {
+    const pollStatus = useCallback((sid, targetStatus, onComplete, onError) => {
         const checkStatus = async () => {
             try {
                 const response = await getSegmentationStatus(sid);
@@ -73,6 +73,7 @@ export function useSession() {
                     }
                     setStatus('error');
                     setError(data.message);
+                    onError && onError(data);
                 }
             } catch (err) {
                 console.error('Polling error:', err);
@@ -123,11 +124,11 @@ export function useSession() {
         }
     }, []);
 
-    const startSegmentation = useCallback(async () => {
-        const sid = sessionId;
+    const startSegmentation = useCallback(async (overrideSessionId = null) => {
+        const sid = typeof overrideSessionId === 'string' ? overrideSessionId : sessionId;
         if (!sid) {
             setError('No session available');
-            return;
+            return { ok: false, error: 'No session available' };
         }
 
         try {
@@ -137,26 +138,42 @@ export function useSession() {
 
             await runSegmentation(sid);
 
-            pollStatus(sid, 'segmentation_complete', async (data) => {
-                setStatus('segmentation_complete');
-                setProgress(70);
+            return await new Promise((resolve) => {
+                pollStatus(
+                    sid,
+                    'segmentation_complete',
+                    async (data) => {
+                        setStatus('segmentation_complete');
+                        setProgress(70);
 
-                // Fetch slices and volume data after segmentation
-                try {
-                    const [slicesResponse, volumeResponse] = await Promise.all([
-                        getOrthogonalSlices(sid),
-                        getVolumeData(sid)
-                    ]);
-                    setSlices(slicesResponse.data);
-                    setVolumeData(volumeResponse.data);
-                    setSegmentationStats(data.segmentation_stats || null);
-                } catch (err) {
-                    console.error('Failed to fetch visualization data:', err);
-                }
+                        // Fetch slices and volume data after segmentation
+                        try {
+                            const [slicesResponse, volumeResponse] = await Promise.all([
+                                getOrthogonalSlices(sid),
+                                getVolumeData(sid)
+                            ]);
+                            setSlices(slicesResponse.data);
+                            setVolumeData(volumeResponse.data);
+                            setSegmentationStats(data.segmentation_stats || null);
+                        } catch (err) {
+                            console.error('Failed to fetch visualization data:', err);
+                        }
+
+                        setNeedsReconstruction(false);
+                        resolve({ ok: true, data });
+                    },
+                    (data) => {
+                        const errorMessage = data?.message || 'Segmentation failed';
+                        setError(errorMessage);
+                        resolve({ ok: false, error: errorMessage });
+                    }
+                );
             });
         } catch (err) {
+            const errorMessage = err.response?.data?.detail || err.message;
             setStatus('error');
-            setError(err.response?.data?.detail || err.message);
+            setError(errorMessage);
+            return { ok: false, error: errorMessage };
         }
     }, [sessionId, pollStatus]);
 
@@ -215,13 +232,16 @@ export function useSession() {
 
     const handleReconstructionComplete = useCallback((result) => {
         setReconstructionComplete(true);
-        setNeedsReconstruction(false);
         if (result && !result.skipped) {
-            setMessage('Reconstruction complete. Ready for segmentation.');
+            setMessage('Reconstruction complete. Starting segmentation...');
         } else {
-            setMessage('Reconstruction skipped. Ready for segmentation.');
+            setMessage('Reconstruction skipped. Starting segmentation...');
         }
-    }, []);
+        if (status === 'segmenting' || status === 'segmentation_complete') {
+            return;
+        }
+        startSegmentation(sessionId);
+    }, [sessionId, startSegmentation, status]);
 
     // Download project as .nvis file
     const downloadProject = useCallback(async () => {

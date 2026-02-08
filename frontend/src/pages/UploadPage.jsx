@@ -4,7 +4,7 @@ import { useState, useRef } from 'react';
 
 function UploadPage() {
     const navigate = useNavigate();
-    const { uploadFiles, loadFromProject } = useSessionContext();
+    const { uploadFiles, loadFromProject, startSegmentation } = useSessionContext();
     const [niftiFiles, setNiftiFiles] = useState({ flair: null, t1ce: null, t2: null, t1: null });
     const [dicomFolders, setDicomFolders] = useState({ flair: null, t1ce: null, t2: null, t1: null });
     const [uploadingType, setUploadingType] = useState(null);
@@ -33,16 +33,31 @@ function UploadPage() {
         setUploadError(null);
 
         try {
+            let uploadResult;
             if (type === 'nifti') {
                 if (!niftiFiles.flair || !niftiFiles.t1ce) {
                     throw new Error('FLAIR and T1ce files are required');
                 }
-                await uploadFiles(niftiFiles, 'nifti');
+                uploadResult = await uploadFiles(niftiFiles, 'nifti');
             } else {
                 if (!dicomFolders.flair || !dicomFolders.t1ce || !dicomFolders.t2) {
                     throw new Error('FLAIR, T1ce, and T2 folders are required');
                 }
-                await uploadFiles(dicomFolders, 'dicom');
+                uploadResult = await uploadFiles(dicomFolders, 'dicom');
+            }
+            const session = uploadResult?.sessionId;
+            if (!session) {
+                throw new Error('Failed to create a session for processing');
+            }
+
+            if (uploadResult?.needsReconstruction) {
+                navigate('/dashboard');
+                return;
+            }
+
+            const segmentationResult = await startSegmentation(session);
+            if (!segmentationResult?.ok) {
+                throw new Error(segmentationResult?.error || 'Segmentation failed');
             }
             navigate('/dashboard');
         } catch (error) {
