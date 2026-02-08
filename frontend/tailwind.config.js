@@ -9,7 +9,9 @@ export default {
         'background-light': '#f6f7f8',
         'background-dark': '#111921',
         'surface-dark': '#1a2632',
+        'surface-border': '#344d65',
         'surface-light': '#ffffff',
+        'text-secondary': '#93adc8',
       },
       fontFamily: {
         display: ['"Space Grotesk"', 'sans-serif'],

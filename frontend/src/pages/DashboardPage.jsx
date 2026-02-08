@@ -52,6 +52,18 @@ function DashboardPage() {
         return null; // Will redirect via useEffect
     }
 
+    if (needsReconstruction && status === 'ready') {
+        return (
+            <ReconstructionPanel
+                sessionId={sessionId}
+                needsReconstruction={needsReconstruction}
+                warnings={uploadWarnings}
+                validationDetails={validationDetails}
+                onReconstructionComplete={handleReconstructionComplete}
+            />
+        );
+    }
+
     return (
         <div className="dashboard-page">
             <header className="dashboard-header">
@@ -90,17 +102,6 @@ function DashboardPage() {
                     </button>
                 </div>
             </header>
-
-            {/* Show Reconstruction Panel if needed */}
-            {needsReconstruction && status === 'ready' && (
-                <ReconstructionPanel
-                    sessionId={sessionId}
-                    needsReconstruction={needsReconstruction}
-                    warnings={uploadWarnings}
-                    validationDetails={validationDetails}
-                    onReconstructionComplete={handleReconstructionComplete}
-                />
-            )}
 
             <main className="dashboard-main">
                 {activeTab === 'mri' ? (
