@@ -1,0 +1,7 @@
+{
+  "backendDir": "backend",
+  "frontendDir": "frontend",
+  "backendApp": "main:app",
+  "envProvider": "virtualenv",
+  "envName": "venv"
+}

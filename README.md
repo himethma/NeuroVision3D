@@ -96,11 +96,16 @@ llm:
 
 ## Running the Application
 
+### Start Both Servers (Recommended)
+Edit `dev.config.json` in the project root to match your environment (envProvider: `venv`, `virtualenv`, `conda`, or `system`, and envName), then run:
+```bash
+node dev.js
+```
+
 ### Start Backend Server
 ```bash
 cd backend
-python main.py
-# Or: uvicorn main:app --reload
+uvicorn main:app --reload
 ```
 Backend runs at: http://localhost:8000
 
