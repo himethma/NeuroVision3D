@@ -108,7 +108,7 @@ const frontend = spawnFrontend();
 let frontendOpened = false;
 function maybeOpenFrontend(line) {
   if (frontendOpened) return;
-  const match = line.match(/https?:\/\/(?:localhost|127\\.0\\.0\\.1):\\d+\\/?/);
+  const match = line.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+\/?/);
   if (match) {
     frontendOpened = true;
     openUrl(match[0]);
