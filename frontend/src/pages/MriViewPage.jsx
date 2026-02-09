@@ -5,7 +5,16 @@ import Viewer3D from '../components/Viewer3D';
 
 export default function MriViewPage({ isActive = true }) {
   const navigate = useNavigate();
-  const { sessionId, status, segmentationStats, slices, volumeData, refreshSlices, startAnalysis } = useSessionContext();
+  const {
+    sessionId,
+    status,
+    segmentationStats,
+    slices,
+    volumeData,
+    reconstructionUsed,
+    refreshSlices,
+    startAnalysis,
+  } = useSessionContext();
   const viewerRef = useRef(null);
 
   useEffect(() => {
@@ -403,7 +412,9 @@ export default function MriViewPage({ isActive = true }) {
                   3D Volumetric Render
                 </h2>
                 <div className="text-[10px] text-slate-500 mt-1 flex gap-2">
-                  <span className="bg-primary/10 text-primary px-1.5 py-0.5 rounded border border-primary/20">NeSVoR: ON</span>
+                  {reconstructionUsed && (
+                    <span className="bg-primary/10 text-primary px-1.5 py-0.5 rounded border border-primary/20">NeSVoR: ON</span>
+                  )}
                 </div>
               </div>
               <div className="flex flex-col gap-2 pointer-events-auto">

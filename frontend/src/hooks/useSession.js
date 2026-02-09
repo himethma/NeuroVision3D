@@ -28,6 +28,7 @@ export function useSession() {
     const [uploadWarnings, setUploadWarnings] = useState([]);
     const [validationDetails, setValidationDetails] = useState(null);
     const [reconstructionComplete, setReconstructionComplete] = useState(false);
+    const [reconstructionUsed, setReconstructionUsed] = useState(false);
 
     const pollingRef = useRef(null);
 
@@ -45,6 +46,7 @@ export function useSession() {
         setUploadWarnings([]);
         setValidationDetails(null);
         setReconstructionComplete(false);
+        setReconstructionUsed(false);
         if (pollingRef.current) {
             clearInterval(pollingRef.current);
             pollingRef.current = null;
@@ -114,6 +116,7 @@ export function useSession() {
             setUploadWarnings(warnings);
             setValidationDetails(valDetails);
             setReconstructionComplete(false);
+            setReconstructionUsed(false);
             setStatus('ready');
 
             return { sessionId: sid, needsReconstruction: needsRecon, warnings };
@@ -232,6 +235,7 @@ export function useSession() {
 
     const handleReconstructionComplete = useCallback((result) => {
         setReconstructionComplete(true);
+        setReconstructionUsed(!!(result && !result.skipped));
         if (result && !result.skipped) {
             setMessage('Reconstruction complete. Starting segmentation...');
         } else {
@@ -298,6 +302,12 @@ export function useSession() {
                 setProgress(30);
             }
 
+            setNeedsReconstruction(false);
+            setUploadWarnings([]);
+            setValidationDetails(null);
+            setReconstructionComplete(false);
+            setReconstructionUsed(false);
+
             // Fetch visualization data if segmentation is complete
             if (data.has_segmentation) {
                 try {
@@ -347,6 +357,7 @@ export function useSession() {
         uploadWarnings,
         validationDetails,
         reconstructionComplete,
+        reconstructionUsed,
         uploadFiles,
         startSegmentation,
         startAnalysis,
