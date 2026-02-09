@@ -268,7 +268,8 @@ export default function Viewer3D({
     availableModalities = ['flair', 't1ce'],
     darkChrome = false,
     showControls = true,
-    showDetailControls = true
+    showDetailControls = true,
+    showHints = true
 }) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
@@ -451,10 +452,12 @@ export default function Viewer3D({
                 )}
             </div>
 
-            <div className={`flex items-center justify-between text-xs ${darkChrome ? 'text-slate-300' : 'text-slate-500'}`}>
-                <span>🖱️ Drag to rotate • Scroll to zoom</span>
-                <span>🔄 {autoRotate ? 'Auto-rotating' : 'Manual control'}</span>
-            </div>
+            {showHints && (
+                <div className={`flex items-center justify-between text-xs ${darkChrome ? 'text-slate-300' : 'text-slate-500'}`}>
+                    <span>🖱️ Drag to rotate • Scroll to zoom</span>
+                    <span>🔄 {autoRotate ? 'Auto-rotating' : 'Manual control'}</span>
+                </div>
+            )}
         </div>
     );
 }

@@ -1,42 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
-
-const FALLBACK_SLICES = {
-  axial: {
-    url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAWisL5kXzG6Oh8JeEO1QOiNC0lI3sZT5tBrpDYJBmpanKEDBEj2rfQHAQUkFnHf4QUqYDwNTybTba7LacLVkU7ft0BryrMRJE38EuRQtPWL3dtde7WhBn0f46w9XQ4r-PnFUp2TX-vTJ6RatEMrA69bvDeOZFb0cazmesw5CkrM7oKmWqXOFfU1-9_huAkt3gOxXbd1jez9pii-sV7kB-HkDFJslwtLn-3vIMC_yRrfMOBupchexMeLS8zTgqnTi-18r2J6k4jrmg',
-    index: 120,
-    max: 256,
-  },
-  sagittal: {
-    url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDjJA4GbofJosq6Xud6Mkly7OCvwDty32vQN1VgkZt1XKcnAyN9GLSViQ3HpqjULOfhy4FNybieYlZDPkPIjUeOEbUWgO0Lo08LXZf36KKEcE_VoQt3v9KH91tW4lcuiaiduS4TFrpdA20MyvLt3d7DUCeZBDQT2JWE2pbrQ9jOWY_s433gmoHRsuMb1bNFnCLl2WFd6nLltxTFjsVS8Rhp8_JP8zjHeNPFcHzy87wqRUotDmEfFOQzXHgQ-0VEmnSoVGHSWRg5nUw',
-    index: 88,
-    max: 256,
-  },
-  coronal: {
-    url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDXRsodjKQnnb1W-fdi2rTx0UvSARo3NQpUbn0LAiQ9lO97t9RgXJq2k3vuUj8U3ayHnhUAwy-DSIN_9T_zDSe9QxsBscnS8ijxDm7OBC2kkntSRNkLR-Y2eY1HPSdOzdRns-qXZdA0AlLeQODGr1adug43MnhZoiOcRPvizKVeE_TH7x3ZRy2ByX0zQNwt-zYjggDIHpr8rXBtenEGxT7HD-x_vezlJTP0_HQ9wBlY5ZctHycxYZll666c18FVwxL-e2s3kDaZhCk',
-    index: 102,
-    max: 256,
-  },
-};
-
-const RENDER_FALLBACK = 'https://lh3.googleusercontent.com/aida-public/AB6AXuBS7q2zrB6ykuM80WUN-FrJCmiyaN0ZRw2bCaH0y-GpC3mSQ-3ZJvX_a5cL6dt64NPP4ALWgwcAcX03Z8ZgqIHAyRajK_YZ5tb8c9bGSGL_PTEuUCe8GY52bvVhq1nOBKWpeGFLng7d2Eys9HzDYs4poRKBrx9mE1S8mtczrdhBZSxLJZGcRJN7z_FoiXQi-gwpEvmmYJ_N_HiVRjsWaJs609NvwhX3obQzSnjLAaq4NVhFVhojbz_YAvlhI-p8U7dGIxSg-4Ji7bI';
+import Viewer3D from '../components/Viewer3D';
 
 export default function MriViewPage() {
   const navigate = useNavigate();
-  const { sessionId, status, segmentationStats, slices, refreshSlices, startAnalysis } = useSessionContext();
+  const { sessionId, status, segmentationStats, slices, volumeData, refreshSlices, startAnalysis } = useSessionContext();
 
   useEffect(() => {
     if (!sessionId) navigate('/');
   }, [sessionId, navigate]);
 
   const modalityOptions = useMemo(() => [
-    { id: 't1', label: 'T1 Weighted' },
-    { id: 't2', label: 'T2 Weighted' },
     { id: 'flair', label: 'FLAIR' },
+    { id: 't1ce', label: 'T1ce' },
+    { id: 't2', label: 'T2' },
+    { id: 't1', label: 'T1' },
   ], []);
 
-  const [selectedModalities, setSelectedModalities] = useState({ t1: true, t2: false, flair: true });
+  const [selectedModalities, setSelectedModalities] = useState({
+    flair: true,
+    t1ce: false,
+    t2: false,
+    t1: false,
+  });
   const selectedModality = useMemo(() => {
     const active = Object.entries(selectedModalities).find(([, enabled]) => enabled);
     return active ? active[0] : 't1';
@@ -65,27 +52,33 @@ export default function MriViewPage() {
     refreshSlices?.(currentIndices, selectedModality, selectedClasses);
   };
 
-  const core = segmentationStats?.classes ? Object.values(segmentationStats.classes)[0] : null;
-  const edema = segmentationStats?.classes ? Object.values(segmentationStats.classes)[1] : null;
-
-  const resolveSlice = (key) => {
-    const data = slices?.slices?.[key];
-    if (data?.brain) {
-      return {
-        url: `data:image/png;base64,${data.brain}`,
-        index: data.index ?? FALLBACK_SLICES[key].index,
-        max: data.max_index ?? FALLBACK_SLICES[key].max,
-      };
-    }
-    return FALLBACK_SLICES[key];
+  const getClassByName = (name) => {
+    if (!segmentationStats?.classes) return null;
+    const entries = Object.entries(segmentationStats.classes);
+    const match = entries.find(([key]) => key.toLowerCase().includes(name));
+    return match ? match[1] : null;
   };
 
-  const axial = resolveSlice('axial');
-  const sagittal = resolveSlice('sagittal');
-  const coronal = resolveSlice('coronal');
+  const necrotic = getClassByName('necrotic') || getClassByName('core');
+  const edema = getClassByName('edema');
+  const enhancing = getClassByName('enhancing');
+
+  const axial = slices?.slices?.axial || null;
+  const sagittal = slices?.slices?.sagittal || null;
+  const coronal = slices?.slices?.coronal || null;
 
   const toggleModality = (id) => {
     setSelectedModalities(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const setActiveModality = (id) => {
+    setSelectedModalities({
+      flair: false,
+      t1ce: false,
+      t2: false,
+      t1: false,
+      [id]: true,
+    });
   };
 
   const toggleClass = (id) => {
@@ -174,13 +167,13 @@ export default function MriViewPage() {
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between items-center mb-1">
-                    <span className="text-sm font-medium text-slate-900">Tumor Core</span>
+                    <span className="text-sm font-medium text-slate-900">Necrotic</span>
                     <div className="size-3 rounded-full bg-red-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    <div className="bg-red-500 h-1 rounded-full" style={{ width: `${Math.min(core?.percentage || 45, 100)}%` }}></div>
+                    <div className="bg-red-500 h-1 rounded-full" style={{ width: `${Math.min(necrotic?.percentage || 45, 100)}%` }}></div>
                   </div>
-                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(core?.percentage || 45.2).toFixed(1)} cc</span>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(necrotic?.percentage || 45.2).toFixed(1)} cc</span>
                 </div>
               </div>
 
@@ -202,6 +195,27 @@ export default function MriViewPage() {
                     <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${Math.min(edema?.percentage || 72, 100)}%` }}></div>
                   </div>
                   <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(edema?.percentage || 128.5).toFixed(1)} cc</span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded bg-slate-50 border border-slate-200 group hover:border-slate-300 transition-colors shadow-sm">
+                <div className="mt-1">
+                  <input
+                    type="checkbox"
+                    checked={selectedClasses[3]}
+                    onChange={() => toggleClass(3)}
+                    className="h-4 w-4 rounded border-slate-300 bg-white text-emerald-500 checked:bg-emerald-500 checked:border-emerald-500 focus:ring-0 focus:ring-offset-0 focus:border-emerald-500 focus:outline-none custom-checkbox"
+                  />
+                </div>
+                <div className="flex-1">
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="text-sm font-medium text-slate-900">Enhancing</span>
+                    <div className="size-3 rounded-full bg-emerald-500 shadow-sm"></div>
+                  </div>
+                  <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
+                    <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${Math.min(enhancing?.percentage || 18, 100)}%` }}></div>
+                  </div>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(enhancing?.percentage || 18.4).toFixed(1)} cc</span>
                 </div>
               </div>
             </div>
@@ -230,10 +244,12 @@ export default function MriViewPage() {
 
             <div className="flex-1 relative border-b border-white group overflow-hidden bg-black">
               <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-primary border border-primary/30">AXIAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">Slice: {axial.index}/{axial.max}</div>
+              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                Slice: {axial?.index ?? '--'}/{axial?.max_index ?? '--'}
+              </div>
               <div
                 className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={{ backgroundImage: `url('${axial.url}')`, filter: 'grayscale(100%) contrast(1.2)' }}
+                style={axial?.brain ? { backgroundImage: `url('data:image/png;base64,${axial.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
               >
                 <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
@@ -244,20 +260,23 @@ export default function MriViewPage() {
                 <input
                   className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
                   min="0"
-                  max={axial.max}
+                  max={axial?.max_index ?? 0}
                   type="range"
-                  value={axial.index}
+                  value={axial?.index ?? 0}
                   onChange={(e) => handleSliceChange('axial', Number(e.target.value))}
+                  disabled={!axial?.brain}
                 />
               </div>
             </div>
 
             <div className="flex-1 relative border-b border-white group overflow-hidden bg-black">
               <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-green-400 border border-green-400/30">SAGITTAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">Slice: {sagittal.index}/{sagittal.max}</div>
+              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                Slice: {sagittal?.index ?? '--'}/{sagittal?.max_index ?? '--'}
+              </div>
               <div
                 className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={{ backgroundImage: `url('${sagittal.url}')`, filter: 'grayscale(100%) contrast(1.2)' }}
+                style={sagittal?.brain ? { backgroundImage: `url('data:image/png;base64,${sagittal.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
               >
                 <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
@@ -268,20 +287,23 @@ export default function MriViewPage() {
                 <input
                   className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-green-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
                   min="0"
-                  max={sagittal.max}
+                  max={sagittal?.max_index ?? 0}
                   type="range"
-                  value={sagittal.index}
+                  value={sagittal?.index ?? 0}
                   onChange={(e) => handleSliceChange('sagittal', Number(e.target.value))}
+                  disabled={!sagittal?.brain}
                 />
               </div>
             </div>
 
             <div className="flex-1 relative group overflow-hidden bg-black">
               <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-blue-400 border border-blue-400/30">CORONAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">Slice: {coronal.index}/{coronal.max}</div>
+              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                Slice: {coronal?.index ?? '--'}/{coronal?.max_index ?? '--'}
+              </div>
               <div
                 className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={{ backgroundImage: `url('${coronal.url}')`, filter: 'grayscale(100%) contrast(1.2)' }}
+                style={coronal?.brain ? { backgroundImage: `url('data:image/png;base64,${coronal.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
               >
                 <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
@@ -291,10 +313,11 @@ export default function MriViewPage() {
                 <input
                   className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-blue-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
                   min="0"
-                  max={coronal.max}
+                  max={coronal?.max_index ?? 0}
                   type="range"
-                  value={coronal.index}
+                  value={coronal?.index ?? 0}
                   onChange={(e) => handleSliceChange('coronal', Number(e.target.value))}
+                  disabled={!coronal?.brain}
                 />
               </div>
             </div>
@@ -329,11 +352,23 @@ export default function MriViewPage() {
               <div className="relative w-[500px] h-[500px] rounded-full opacity-90 animate-pulse-slow">
                 <div className="absolute inset-0 bg-gradient-to-t from-primary/10 via-primary/5 to-transparent rounded-full blur-3xl"></div>
                 <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl animate-pulse mix-blend-screen"></div>
-                <img
-                  alt="3D Volumetric Brain Reconstruction with Segmentation Overlay"
-                  className="w-full h-full object-contain opacity-80 mix-blend-screen drop-shadow-[0_0_30px_rgba(25,127,230,0.3)]"
-                  src={RENDER_FALLBACK}
-                />
+                <div className="w-full h-full">
+                  <Viewer3D
+                    sessionId={sessionId}
+                    volumeData={volumeData}
+                    selectedModality={selectedModality}
+                    setSelectedModality={setActiveModality}
+                    selectedClasses={selectedClasses}
+                    toggleClass={() => {}}
+                    showAllClasses={() => {}}
+                    hideAllClasses={() => {}}
+                    availableModalities={modalityOptions.map((mod) => mod.id)}
+                    darkChrome
+                    showControls={false}
+                    showDetailControls={false}
+                    showHints={false}
+                  />
+                </div>
                 <div className="absolute bottom-8 right-8 w-16 h-16 pointer-events-none opacity-80 z-20">
                   <div className="relative w-full h-full border-2 border-slate-600 bg-slate-800/80 rounded flex items-center justify-center shadow-lg backdrop-blur-sm">
                     <span className="text-[12px] font-bold text-primary">P</span>
