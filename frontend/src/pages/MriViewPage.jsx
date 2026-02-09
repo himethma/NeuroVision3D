@@ -436,36 +436,30 @@ export default function MriViewPage() {
               </div>
             </div>
 
-            <div className="flex-1 w-full h-full relative flex items-center justify-center perspective-1000 z-10">
-              <div className="relative w-[500px] h-[500px] rounded-full opacity-90">
-                <div className="absolute inset-0 bg-gradient-to-t from-primary/10 via-primary/5 to-transparent rounded-full blur-3xl"></div>
+            <div className="flex-1 w-full h-full relative z-10">
+              <div className="absolute inset-0">
+                <div className="absolute inset-0 bg-gradient-to-t from-primary/10 via-primary/5 to-transparent blur-3xl"></div>
                 <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl mix-blend-screen"></div>
-                <div className="w-full h-full">
-                  <Viewer3D
-                    ref={viewerRef}
-                    sessionId={sessionId}
-                    volumeData={volumeData}
-                    selectedModality={selectedModality}
-                    setSelectedModality={setActiveModality}
-                    selectedClasses={selectedClasses}
-                    toggleClass={() => {}}
-                    showAllClasses={() => {}}
-                    hideAllClasses={() => {}}
-                    availableModalities={modalityOptions.map((mod) => mod.id)}
-                    darkChrome
-                    showControls={false}
-                    showDetailControls={false}
-                    showHints={false}
-                    onStateChange={setViewerState}
-                  />
-                </div>
-                <div className="absolute bottom-8 right-8 w-16 h-16 pointer-events-none opacity-80 z-20">
-                  <div className="relative w-full h-full border-2 border-slate-600 bg-slate-800/80 rounded flex items-center justify-center shadow-lg backdrop-blur-sm">
-                    <span className="text-[12px] font-bold text-primary">P</span>
-                    <div className="absolute -top-3 text-[10px] font-bold text-green-400 bg-black/80 px-1 rounded">S</div>
-                    <div className="absolute -right-3 text-[10px] font-bold text-red-400 bg-black/80 px-1 rounded">R</div>
-                  </div>
-                </div>
+              </div>
+              <div className="absolute inset-0">
+                <Viewer3D
+                  ref={viewerRef}
+                  sessionId={sessionId}
+                  volumeData={volumeData}
+                  selectedModality={selectedModality}
+                  setSelectedModality={setActiveModality}
+                  selectedClasses={selectedClasses}
+                  toggleClass={() => {}}
+                  showAllClasses={() => {}}
+                  hideAllClasses={() => {}}
+                  availableModalities={modalityOptions.map((mod) => mod.id)}
+                  darkChrome
+                  showControls={false}
+                  showDetailControls={false}
+                  showHints={false}
+                  fullHeight
+                  onStateChange={setViewerState}
+                />
               </div>
             </div>
           </div>

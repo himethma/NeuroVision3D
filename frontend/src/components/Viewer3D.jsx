@@ -286,6 +286,7 @@ const Viewer3D = forwardRef(function Viewer3D({
     showControls = true,
     showDetailControls = true,
     showHints = true,
+    fullHeight = false,
     onStateChange
 }, ref) {
     const [autoRotate, setAutoRotate] = useState(true);
@@ -448,7 +449,7 @@ const Viewer3D = forwardRef(function Viewer3D({
                 </>
             )}
 
-            <div className={`relative w-full rounded-xl overflow-hidden ${darkChrome ? 'border border-slate-700/60 bg-gradient-to-br from-slate-900 to-slate-800' : 'border border-slate-200 bg-gradient-to-br from-slate-900 to-slate-800'} min-h-[360px]`}>
+            <div className={`relative w-full rounded-xl overflow-hidden ${darkChrome ? 'border border-slate-700/60 bg-gradient-to-br from-slate-900 to-slate-800' : 'border border-slate-200 bg-gradient-to-br from-slate-900 to-slate-800'} ${fullHeight ? 'flex-1 min-h-0' : 'min-h-[360px]'}`}>
                 {loading ? (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-200">
                         <Loader size={48} className="animate-spin" />
