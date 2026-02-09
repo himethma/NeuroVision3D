@@ -159,7 +159,7 @@ function UploadPage() {
                                         required: true,
                                         file: niftiFiles.flair,
                                         onSelect: (e) => handleNiftiFileSelect('flair', e),
-                                        accept: '.nii,.nii.gz',
+                                        accept: '.nii,.nii.gz,.gz',
                                     },
                                     {
                                         key: 't1ce',
@@ -167,7 +167,7 @@ function UploadPage() {
                                         required: true,
                                         file: niftiFiles.t1ce,
                                         onSelect: (e) => handleNiftiFileSelect('t1ce', e),
-                                        accept: '.nii,.nii.gz',
+                                        accept: '.nii,.nii.gz,.gz',
                                     },
                                     {
                                         key: 't1',
@@ -175,7 +175,7 @@ function UploadPage() {
                                         required: false,
                                         file: niftiFiles.t1,
                                         onSelect: (e) => handleNiftiFileSelect('t1', e),
-                                        accept: '.nii,.nii.gz',
+                                        accept: '.nii,.nii.gz,.gz',
                                     },
                                     {
                                         key: 't2',
@@ -183,7 +183,7 @@ function UploadPage() {
                                         required: false,
                                         file: niftiFiles.t2,
                                         onSelect: (e) => handleNiftiFileSelect('t2', e),
-                                        accept: '.nii,.nii.gz',
+                                        accept: '.nii,.nii.gz,.gz',
                                     },
                                 ]}
                                 rowIcon="upload_file"
