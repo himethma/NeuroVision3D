@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -257,6 +257,7 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
     );
 }
 
+
 // Controls component to handle orbit controls
 function Controls({ controlsRef }) {
     return (
@@ -271,7 +272,7 @@ function Controls({ controlsRef }) {
     );
 }
 
-export default function Viewer3D({
+const Viewer3D = forwardRef(function Viewer3D({
     sessionId,
     volumeData: segmentationComplete,
     selectedModality,
@@ -285,7 +286,7 @@ export default function Viewer3D({
     showControls = true,
     showDetailControls = true,
     showHints = true
-}) {
+}, ref) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -329,6 +330,10 @@ export default function Viewer3D({
         setAutoRotate(true);
     }, []);
 
+    const toggleAutoRotate = useCallback(() => {
+        setAutoRotate(prev => !prev);
+    }, []);
+
     const handleCapture = useCallback(() => {
         if (!canvasRef.current) return;
 
@@ -345,6 +350,14 @@ export default function Viewer3D({
 
     const hasData = volumeData !== null;
 
+    useImperativeHandle(ref, () => ({
+        resetView: handleReset,
+        toggleAutoRotate,
+        setAutoRotate: (value) => setAutoRotate(Boolean(value)),
+        capture: handleCapture,
+        isAutoRotating: () => autoRotate
+    }), [handleReset, toggleAutoRotate, handleCapture, autoRotate]);
+
     return (
         <div className={`flex flex-col gap-3 h-full ${darkChrome ? 'text-white' : 'text-slate-900'}`}>
             {showControls && (
@@ -356,7 +369,7 @@ export default function Viewer3D({
                     <div className="flex items-center gap-2">
                         <button
                             className={`h-9 w-9 rounded-lg border ${darkChrome ? 'border-slate-700/60 bg-white/10 text-white hover:bg-white/20' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'} transition-colors flex items-center justify-center shadow-sm`}
-                            onClick={() => setAutoRotate(!autoRotate)}
+                            onClick={toggleAutoRotate}
                             title={autoRotate ? 'Pause rotation' : 'Resume rotation'}
                         >
                             {autoRotate ? <Pause size={16} /> : <Play size={16} />}
@@ -475,4 +488,6 @@ export default function Viewer3D({
             )}
         </div>
     );
-}
+});
+
+export default Viewer3D;

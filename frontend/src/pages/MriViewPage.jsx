@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
@@ -6,6 +6,7 @@ import Viewer3D from '../components/Viewer3D';
 export default function MriViewPage() {
   const navigate = useNavigate();
   const { sessionId, status, segmentationStats, slices, volumeData, refreshSlices, startAnalysis } = useSessionContext();
+  const viewerRef = useRef(null);
 
   useEffect(() => {
     if (!sessionId) navigate('/');
@@ -401,13 +402,25 @@ export default function MriViewPage() {
                 </div>
               </div>
               <div className="flex flex-col gap-2 pointer-events-auto">
-                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Reset View">
+                <button
+                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all"
+                  title="Reset View"
+                  onClick={() => viewerRef.current?.resetView?.()}
+                >
                   <span className="material-symbols-outlined text-[20px]">restart_alt</span>
                 </button>
-                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Pause">
+                <button
+                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all"
+                  title="Pause"
+                  onClick={() => viewerRef.current?.toggleAutoRotate?.()}
+                >
                   <span className="material-symbols-outlined text-[20px]">pause</span>
                 </button>
-                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Capture Snapshot">
+                <button
+                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all"
+                  title="Capture Snapshot"
+                  onClick={() => viewerRef.current?.capture?.()}
+                >
                   <span className="material-symbols-outlined text-[20px]">photo_camera</span>
                 </button>
               </div>
@@ -419,6 +432,7 @@ export default function MriViewPage() {
                 <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl animate-pulse mix-blend-screen"></div>
                 <div className="w-full h-full">
                   <Viewer3D
+                    ref={viewerRef}
                     sessionId={sessionId}
                     volumeData={volumeData}
                     selectedModality={selectedModality}
