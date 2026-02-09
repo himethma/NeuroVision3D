@@ -6,11 +6,14 @@ export default {
     extend: {
       colors: {
         primary: '#197fe6',
-        'background-light': '#f6f7f8',
+        'background-light': '#f8fafc',
         'background-dark': '#111921',
         'surface-dark': '#1a2632',
-        'surface-border': '#344d65',
         'surface-light': '#ffffff',
+        'border-light': '#e2e8f0',
+        'viewer-bg': '#000000',
+        'viewer-border': '#334155',
+        'surface-border': '#344d65',
         'text-secondary': '#93adc8',
       },
       fontFamily: {

@@ -259,6 +259,26 @@ label {
   border-radius: var(--radius-full);
 }
 
+/* Stitch MRI View helpers */
+.custom-checkbox {
+  background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAf7epZrzkq83AGNSgqLclePopFinYKgvviZSuJbR0CiAiKayu-35pQCylQr0wM-a_wPjOLHxKUV4O_W_zljlFCmG33u3ZgsDEgwDGYdlNYHUFUqMSV3hkM4UBO9a6OlV1MAgSVdfFvUpRQBKQLojzRM-J_UCghGGYuk8CKvc3-34o0Gt9T6OxqYOm1ci9IrwBvrktWx5YFlXv5sOgEtFTX2LK_mtQ0UhSEfnYYPb5WRbgSOBqct7pYwr3sRkP7fn2Rf4-5os_88tA');
+}
+
+@keyframes pulse-slow {
+  0%, 100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+.animate-pulse-slow {
+  animation: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
 .badge-success {
   background: rgba(16, 185, 129, 0.2);
   color: var(--success);
