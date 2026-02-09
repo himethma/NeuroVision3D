@@ -302,11 +302,13 @@ export function useSession() {
                 setProgress(30);
             }
 
+            const loadedReconstructionUsed = !!data.reconstruction_used;
+
             setNeedsReconstruction(false);
             setUploadWarnings([]);
             setValidationDetails(null);
-            setReconstructionComplete(false);
-            setReconstructionUsed(false);
+            setReconstructionComplete(loadedReconstructionUsed);
+            setReconstructionUsed(loadedReconstructionUsed);
 
             // Fetch visualization data if segmentation is complete
             if (data.has_segmentation) {

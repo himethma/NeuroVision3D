@@ -584,12 +584,19 @@ async def load_project(file: UploadFile = File(...)):
         
         sessions[session_id] = session_data
         
+        reconstruction_output = session_data.get("reconstruction_output")
+        reconstruction_status = session_data.get("reconstruction_status", "not_started")
+        reconstruction_used = reconstruction_output is not None and reconstruction_status == "complete"
+
         return {
             "session_id": session_id,
             "status": session_data.get("status", "ready"),
             "message": "Project loaded successfully",
             "has_segmentation": "mask_path" in session_data,
-            "has_analysis": "analysis_result" in session_data
+            "has_analysis": "analysis_result" in session_data,
+            "has_reconstruction": reconstruction_output is not None,
+            "reconstruction_status": reconstruction_status,
+            "reconstruction_used": reconstruction_used
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to load project: {str(e)}")
