@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
 
-export default function MriViewPage() {
+export default function MriViewPage({ isActive = true }) {
   const navigate = useNavigate();
   const { sessionId, status, segmentationStats, slices, volumeData, refreshSlices, startAnalysis } = useSessionContext();
   const viewerRef = useRef(null);
@@ -39,15 +39,14 @@ export default function MriViewPage() {
   });
 
   useEffect(() => {
-    if (slices?.slices) {
-      const currentIndices = {
-        axial: slices.slices.axial?.index,
-        coronal: slices.slices.coronal?.index,
-        sagittal: slices.slices.sagittal?.index,
-      };
-      refreshSlices?.(currentIndices, selectedModality, selectedClasses);
-    }
-  }, [selectedModality, selectedClasses]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!isActive || !slices?.slices) return;
+    const currentIndices = {
+      axial: slices.slices.axial?.index,
+      coronal: slices.slices.coronal?.index,
+      sagittal: slices.slices.sagittal?.index,
+    };
+    refreshSlices?.(currentIndices, selectedModality, selectedClasses);
+  }, [isActive, slices?.slices, selectedModality, selectedClasses, refreshSlices]);
 
   const handleSliceChange = (plane, value) => {
     const currentIndices = {
