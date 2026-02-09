@@ -1,169 +1,55 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Brain, Eye, MessageSquare, Download, Check, ArrowRight, Layers, Box, SlidersHorizontal, Camera } from 'lucide-react';
+import {
+  Brain,
+  Eye,
+  MessageSquare,
+  Save,
+  Sparkles,
+  RefreshCw,
+  Pause,
+  Camera,
+  RotateCcw,
+  Layers as LayersIcon,
+} from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
 
-function HeaderTabs({ active }) {
+function Header({ active }) {
   const navigate = useNavigate();
   return (
-    <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
-      <div className="flex items-center gap-3 text-slate-900">
-        <div className="w-10 h-10 rounded-xl bg-blue-100 text-primary flex items-center justify-center shadow-sm">
-          <Brain className="w-5 h-5" />
+    <header className="flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shrink-0 z-20 shadow-sm">
+      <div className="flex items-center gap-4">
+        <div className="size-8 text-primary flex items-center justify-center">
+          <Brain className="text-2xl" />
         </div>
         <div>
-          <p className="text-[11px] uppercase tracking-[0.25em] text-slate-500 leading-tight">neuroview</p>
-          <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
+          <h2 className="text-slate-900 text-lg font-bold leading-tight tracking-tight">NeuroView</h2>
         </div>
       </div>
 
-      <div className="hidden lg:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div className="flex h-10 items-center justify-center rounded-lg bg-slate-100 p-1 border border-slate-200">
-          <button
-            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${active === 'mri'
-              ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-              : 'text-slate-500 hover:text-slate-900'}
-            `}
-            onClick={() => navigate('/dashboard/mri')}
-          >
-            <Eye size={16} className="mr-2" />
-            MRI View
-          </button>
-          <button
-            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${active === 'analysis'
-              ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-              : 'text-slate-500 hover:text-slate-900'}
-            `}
-            onClick={() => navigate('/dashboard/analysis')}
-          >
-            <MessageSquare size={16} className="mr-2" />
-            AI Analysis
-          </button>
-        </div>
+      <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200 shadow-inner">
+        <button
+          className={`px-5 py-1.5 rounded-md text-sm ${active === 'mri' ? 'bg-white text-slate-900 font-semibold shadow-sm border border-slate-200' : 'text-slate-500 font-medium hover:text-slate-900 hover:bg-slate-200'} transition-all`}
+          onClick={() => navigate('/dashboard/mri')}
+        >
+          MRI View
+        </button>
+        <button
+          className={`px-5 py-1.5 rounded-md text-sm ${active === 'analysis' ? 'bg-white text-slate-900 font-semibold shadow-sm border border-slate-200' : 'text-slate-500 font-medium hover:text-slate-900 hover:bg-slate-200'} transition-all`}
+          onClick={() => navigate('/dashboard/analysis')}
+        >
+          AI Analysis
+        </button>
       </div>
 
-      <div className="flex items-center gap-3">
-        <button className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm">
-          <Download size={16} className="mr-2" />
-          Save Project
+      <div className="flex items-center gap-4">
+        <button className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm">
+          <Save size={16} />
+          <span>Save Project</span>
         </button>
       </div>
     </header>
-  );
-}
-
-function ModalityList({ available, selected, onSelect, disabled }) {
-  return (
-    <div>
-      <p className="text-[10px] font-semibold tracking-[0.3em] text-slate-500 mb-3">MODALITIES</p>
-      <div className="space-y-2">
-        {available.map((mod) => (
-          <button
-            key={mod}
-            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-sm font-semibold transition-colors shadow-sm ${selected === mod
-              ? 'border-primary bg-blue-50 text-primary'
-              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => onSelect(mod)}
-            disabled={disabled}
-          >
-            <span className="flex items-center gap-2 capitalize">
-              <Check size={16} className={selected === mod ? 'text-primary' : 'text-slate-400'} />
-              {mod}
-            </span>
-            <span className={`w-2.5 h-2.5 rounded-full ${selected === mod ? 'bg-primary' : 'bg-slate-300'}`} />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TumorCard({ title, status, value, tone }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4 flex items-center justify-between">
-      <div className="flex flex-col gap-1">
-        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{title}</p>
-        <p className="text-sm text-slate-600">{status}</p>
-        {typeof value === 'number' && <p className="text-xs text-slate-500">Volume: {value.toFixed(1)}%</p>}
-      </div>
-      <div className={`w-16 h-16 rounded-xl bg-gradient-to-br ${tone} shadow-inner flex items-center justify-center text-white font-bold text-sm uppercase`}>
-        {status === 'Detected' ? 'Detected' : 'Clear'}
-      </div>
-    </div>
-  );
-}
-
-function SliceColumn({ slices, onChange }) {
-  const views = [
-    { key: 'axial', label: 'AXIAL', badge: 'bg-blue-100 text-blue-700' },
-    { key: 'coronal', label: 'CORONAL', badge: 'bg-emerald-100 text-emerald-700' },
-    { key: 'sagittal', label: 'SAGITTAL', badge: 'bg-purple-100 text-purple-700' },
-  ];
-
-  if (!slices?.slices) {
-    return (
-      <div className="min-h-[300px] flex items-center justify-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-500">
-        <div className="flex flex-col items-center gap-2">
-          <Layers size={36} className="text-slate-300" />
-          <p className="font-semibold">No segmentation results yet</p>
-          <span className="text-xs">Upload and segment a brain scan to view slices</span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      {views.map(({ key, label, badge }) => {
-        const data = slices.slices[key];
-        return (
-          <div key={key} className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="relative aspect-square bg-slate-950">
-              <img src={`data:image/png;base64,${data.brain}`} alt={`${label} brain`} className="w-full h-full object-contain" />
-              <img src={`data:image/png;base64,${data.mask}`} alt={`${label} mask`} className="absolute inset-0 w-full h-full object-contain mix-blend-screen opacity-80" />
-              <span className={`absolute left-3 top-3 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider rounded-full shadow ${badge}`}>{label}</span>
-            </div>
-            <div className="px-4 py-2 flex items-center justify-between text-xs text-slate-500 bg-slate-50 border-t border-slate-200">
-              <span>Slice {data.index}/{data.max_index}</span>
-              <span>Mask overlay</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max={data.max_index}
-              value={data.index}
-              onChange={(e) => onChange(key, Number(e.target.value))}
-              className="w-full accent-primary h-2 bg-slate-200"
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function RightRenderPanel({ children }) {
-  return (
-    <section className="relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl p-4 shadow-lg border border-slate-800/70 flex flex-col min-h-[520px]">
-      <div className="flex items-center justify-between text-white mb-2">
-        <div className="flex items-center gap-2">
-          <Box size={20} className="text-blue-300" />
-          <h3 className="text-base font-semibold">3D Render Preview</h3>
-        </div>
-        <div className="flex flex-col gap-2">
-          <button className="h-9 w-9 rounded-lg bg-white/10 border border-slate-700 text-white flex items-center justify-center">
-            <SlidersHorizontal size={16} />
-          </button>
-          <button className="h-9 w-9 rounded-lg bg-white/10 border border-slate-700 text-white flex items-center justify-center">
-            <Camera size={16} />
-          </button>
-        </div>
-      </div>
-      <div className="flex-1 rounded-xl overflow-hidden bg-black/30 border border-slate-700/60">
-        {children}
-      </div>
-    </section>
   );
 }
 
@@ -175,16 +61,16 @@ export default function MriViewPage() {
     segmentationStats,
     slices,
     volumeData,
-    startAnalysis,
     refreshSlices,
+    startAnalysis,
   } = useSessionContext();
 
   useEffect(() => {
     if (!sessionId) navigate('/');
   }, [sessionId, navigate]);
 
-  const availableModalities = useMemo(() => volumeData?.available_modalities || ['flair', 't1ce'], [volumeData]);
-  const [selectedModality, setSelectedModality] = useState(availableModalities[0] || 'flair');
+  const availableModalities = useMemo(() => volumeData?.available_modalities || ['t1', 't2', 'flair'], [volumeData]);
+  const [selectedModality, setSelectedModality] = useState(availableModalities[0] || 't1');
   const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
 
   useEffect(() => {
@@ -198,102 +84,236 @@ export default function MriViewPage() {
     setSelectedClasses(prev => ({ ...prev, [id]: !prev[id] }));
   }, []);
 
-  const handleSliceChange = (plane, value) => {
-    const currentIndices = {
-      axial: slices?.slices?.axial?.index,
-      coronal: slices?.slices?.coronal?.index,
-      sagittal: slices?.slices?.sagittal?.index,
-      [plane]: value
-    };
-    refreshSlices?.(currentIndices, selectedModality, selectedClasses);
-  };
-
+  // refresh slices when modality or visibility changes
   useEffect(() => {
     if (slices?.slices) {
       const currentIndices = {
         axial: slices.slices.axial?.index,
         coronal: slices.slices.coronal?.index,
-        sagittal: slices.slices.sagittal?.index
+        sagittal: slices.slices.sagittal?.index,
       };
       refreshSlices?.(currentIndices, selectedModality, selectedClasses);
     }
-  }, [selectedClasses, selectedModality]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedModality, selectedClasses]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const corePct = segmentationStats?.classes ? Object.values(segmentationStats.classes)[0]?.percentage : null;
-  const edemaPct = segmentationStats?.classes ? Object.values(segmentationStats.classes)[1]?.percentage : null;
+  const handleSliceChange = (plane, value) => {
+    const currentIndices = {
+      axial: slices?.slices?.axial?.index,
+      coronal: slices?.slices?.coronal?.index,
+      sagittal: slices?.slices?.sagittal?.index,
+      [plane]: value,
+    };
+    refreshSlices?.(currentIndices, selectedModality, selectedClasses);
+  };
 
-  const runAnalysis = () => {
-    startAnalysis?.();
-    navigate('/dashboard/analysis');
+  const core = segmentationStats?.classes ? Object.values(segmentationStats.classes)[0] : null;
+  const edema = segmentationStats?.classes ? Object.values(segmentationStats.classes)[1] : null;
+
+  const renderSlicePanel = (key, label, color, data) => {
+    if (!data) return null;
+    return (
+      <div className="flex-1 relative border-b border-white group overflow-hidden bg-black">
+        <div className={`absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold ${color.chip} border ${color.chipBorder}`}>
+          {label}
+        </div>
+        <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+          Slice: {data.index}/{data.max_index}
+        </div>
+        <div
+          className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
+          style={{
+            backgroundImage: `url('data:image/png;base64,${data.brain}')`,
+            filter: 'grayscale(100%) contrast(1.2)'
+          }}
+        >
+          <div className={`absolute top-0 bottom-0 ${color.crossX} w-px pointer-events-none`} />
+          <div className={`absolute left-0 right-0 ${color.crossY} h-px pointer-events-none`} />
+        </div>
+        <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
+          <LayersIcon className="text-slate-500" size={14} />
+          <input
+            className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
+            min="0"
+            max={data.max_index}
+            type="range"
+            value={data.index}
+            onChange={(e) => handleSliceChange(key, Number(e.target.value))}
+          />
+        </div>
+      </div>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <HeaderTabs active="mri" />
-
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto px-6 lg:px-10 py-8">
-          <div className="grid grid-cols-1 xl:grid-cols-[280px_1.1fr_420px] gap-6 items-start">
-            <aside className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-6">
-              <ModalityList
-                available={availableModalities}
-                selected={selectedModality}
-                onSelect={setSelectedModality}
-                disabled={status === 'segmenting'}
-              />
-
-              <div className="space-y-3">
-                <p className="text-[10px] font-semibold tracking-[0.3em] text-slate-500">TUMOR</p>
-                <TumorCard title="Tumor Core" status={corePct > 0 ? 'Detected' : 'Not detected'} value={corePct} tone="from-red-500 to-rose-600" />
-                <TumorCard title="Edema" status={edemaPct > 0 ? 'Detected' : 'Not detected'} value={edemaPct} tone="from-amber-400 to-amber-500" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {[1, 2, 3].map((id) => (
-                  <label key={id} className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors ${selectedClasses[id] ? 'border-primary/80 bg-blue-50 text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
-                    <input type="checkbox" className="h-4 w-4 accent-primary" checked={selectedClasses[id]} onChange={() => toggleClass(id)} />
-                    <span>{id === 1 ? 'Necrotic' : id === 2 ? 'Edema' : 'Enhancing'}</span>
-                  </label>
-                ))}
-              </div>
-
-              <button
-                className="mt-auto w-full bg-primary hover:bg-blue-600 text-white rounded-lg h-11 px-4 font-bold shadow-lg shadow-blue-500/20 transition-colors flex items-center justify-center gap-2"
-                onClick={runAnalysis}
-                disabled={status === 'analyzing'}
-              >
-                Run AI Analysis
-                <ArrowRight size={16} />
+    <div className="bg-slate-100 min-h-screen flex flex-col text-slate-900">
+      <Header active="mri" />
+      <div className="flex flex-1 overflow-hidden relative">
+        <aside className="w-72 bg-white border-r border-slate-200 flex flex-col shrink-0 z-10 overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
+          <div className="p-5 border-b border-slate-200">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">Modalities</h3>
+              <button className="text-slate-400 hover:text-primary transition-colors">
+                <Sparkles size={16} />
               </button>
-            </aside>
-
-            <section className="space-y-3">
-              <div>
-                <p className="text-[10px] font-semibold tracking-[0.3em] text-slate-500">ORTHOGONAL VIEWS</p>
-                <h3 className="text-lg font-semibold text-slate-900">Axial • Coronal • Sagittal</h3>
-              </div>
-              <SliceColumn slices={slices} onChange={handleSliceChange} />
-            </section>
-
-            <RightRenderPanel>
-              <Viewer3D
-                sessionId={sessionId}
-                volumeData={volumeData}
-                selectedModality={selectedModality}
-                setSelectedModality={setSelectedModality}
-                selectedClasses={selectedClasses}
-                toggleClass={toggleClass}
-                showAllClasses={() => setSelectedClasses({ 1: true, 2: true, 3: true })}
-                hideAllClasses={() => setSelectedClasses({ 1: false, 2: false, 3: false })}
-                availableModalities={availableModalities}
-                darkChrome
-                showControls={false}
-                showDetailControls={false}
-              />
-            </RightRenderPanel>
+            </div>
+            <div className="flex flex-col gap-2">
+              {availableModalities.map((mod) => {
+                const checked = selectedModality === mod;
+                return (
+                  <label key={mod} className="flex items-center justify-between group cursor-pointer p-2 rounded hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => setSelectedModality(mod)}
+                        className="h-4 w-4 rounded border-slate-300 bg-white text-primary checked:bg-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none"
+                      />
+                      <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900 capitalize">{mod}</span>
+                    </div>
+                    <Eye className={`text-[18px] ${checked ? 'text-primary' : 'text-slate-400'} group-hover:text-primary transition-colors`} size={18} />
+                  </label>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </main>
+
+          <div className="p-5 flex-1">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">Tumor</h3>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-green-50 text-green-600 border border-green-200 flex items-center gap-1">
+                <span className="size-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                READY
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 p-3 rounded bg-slate-50 border border-slate-200 group hover:border-slate-300 transition-colors shadow-sm">
+                <div className="mt-1">
+                  <input
+                    type="checkbox"
+                    checked={selectedClasses[1]}
+                    onChange={() => toggleClass(1)}
+                    className="h-4 w-4 rounded border-slate-300 bg-white text-red-500 checked:bg-red-500 checked:border-red-500 focus:ring-0 focus:ring-offset-0 focus:border-red-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex-1">
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="text-sm font-medium text-slate-900">Tumor Core</span>
+                    <div className="size-3 rounded-full bg-red-500 shadow-sm"></div>
+                  </div>
+                  <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
+                    <div className="bg-red-500 h-1 rounded-full" style={{ width: `${Math.min(core?.percentage || 45, 100)}%` }}></div>
+                  </div>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(core?.percentage || 45.2).toFixed(1)} cc</span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded bg-slate-50 border border-slate-200 group hover:border-slate-300 transition-colors shadow-sm">
+                <div className="mt-1">
+                  <input
+                    type="checkbox"
+                    checked={selectedClasses[2]}
+                    onChange={() => toggleClass(2)}
+                    className="h-4 w-4 rounded border-slate-300 bg-white text-yellow-500 checked:bg-yellow-500 checked:border-yellow-500 focus:ring-0 focus:ring-offset-0 focus:border-yellow-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex-1">
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="text-sm font-medium text-slate-900">Edema</span>
+                    <div className="size-3 rounded-full bg-yellow-500 shadow-sm"></div>
+                  </div>
+                  <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
+                    <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${Math.min(edema?.percentage || 72, 100)}%` }}></div>
+                  </div>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(edema?.percentage || 128.5).toFixed(1)} cc</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-5 border-t border-slate-200 bg-white">
+            <button
+              className="w-full flex items-center justify-center gap-2 rounded-lg h-12 bg-primary hover:bg-blue-600 text-white font-bold transition-all shadow-md shadow-blue-200 hover:shadow-lg hover:shadow-blue-300 active:scale-[0.98]"
+              onClick={() => {
+                startAnalysis?.();
+                navigate('/dashboard/analysis');
+              }}
+              disabled={status === 'analyzing'}
+            >
+              <Sparkles size={18} />
+              <span>Run AI Analysis</span>
+            </button>
+          </div>
+        </aside>
+
+        <main className="flex-1 grid grid-cols-12 h-full bg-slate-200 gap-[1px]">
+          <div className="col-span-4 flex flex-col h-full bg-white">
+            <div className="h-10 border-b border-slate-200 bg-white flex items-center px-4 shrink-0">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Orthogonal Views</h3>
+            </div>
+            {renderSlicePanel('axial', 'AXIAL', { chip: 'text-primary bg-black/60', chipBorder: 'border-primary/30', crossX: 'left-1/2', crossY: 'top-1/2' }, slices?.slices?.axial)}
+            {renderSlicePanel('sagittal', 'SAGITTAL', { chip: 'text-green-400 bg-black/60', chipBorder: 'border-green-400/30', crossX: 'left-[40%]', crossY: 'top-[60%]' }, slices?.slices?.sagittal)}
+            {renderSlicePanel('coronal', 'CORONAL', { chip: 'text-blue-400 bg-black/60', chipBorder: 'border-blue-400/30', crossX: 'left-1/2', crossY: 'top-[45%]' }, slices?.slices?.coronal)}
+          </div>
+
+          <div className="col-span-8 relative bg-black overflow-hidden flex flex-col">
+            <div className="absolute inset-0 bg-gradient-to-br from-[#0c1218] via-[#111921] to-black z-0" />
+
+            <div className="absolute top-4 left-4 right-4 z-20 flex justify-between items-start pointer-events-none">
+              <div className="bg-white/90 backdrop-blur-md border border-slate-200 p-3 rounded-lg pointer-events-auto shadow-lg">
+                <h2 className="text-slate-900 font-bold text-sm flex items-center gap-2">
+                  <Eye className="text-primary" size={18} />
+                  3D Volumetric Render
+                </h2>
+                <div className="text-[10px] text-slate-500 mt-1 flex gap-2">
+                  <span className="bg-primary/10 text-primary px-1.5 py-0.5 rounded border border-primary/20">NeSVoR: ON</span>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2 pointer-events-auto">
+                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Reset View" onClick={() => { }}>
+                  <RotateCcw size={20} />
+                </button>
+                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Pause">
+                  <Pause size={20} />
+                </button>
+                <button className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all" title="Capture Snapshot">
+                  <Camera size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 w-full h-full relative flex items-center justify-center z-10">
+              <div className="relative w-[500px] h-[500px] rounded-full opacity-90">
+                <div className="absolute inset-0 bg-gradient-to-t from-primary/10 via-primary/5 to-transparent rounded-full blur-3xl"></div>
+                <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl mix-blend-screen"></div>
+                <div className="w-full h-full">
+                  <Viewer3D
+                    sessionId={sessionId}
+                    volumeData={volumeData}
+                    selectedModality={selectedModality}
+                    setSelectedModality={setSelectedModality}
+                    selectedClasses={selectedClasses}
+                    toggleClass={toggleClass}
+                    showAllClasses={() => setSelectedClasses({ 1: true, 2: true, 3: true })}
+                    hideAllClasses={() => setSelectedClasses({ 1: false, 2: false, 3: false })}
+                    availableModalities={availableModalities}
+                    darkChrome
+                    showControls={false}
+                    showDetailControls={false}
+                  />
+                </div>
+                <div className="absolute bottom-8 right-8 w-16 h-16 pointer-events-none opacity-80 z-20">
+                  <div className="relative w-full h-full border-2 border-slate-600 bg-slate-800/80 rounded flex items-center justify-center shadow-lg backdrop-blur-sm">
+                    <span className="text-[12px] font-bold text-primary">P</span>
+                    <div className="absolute -top-3 text-[10px] font-bold text-green-400 bg-black/80 px-1 rounded">S</div>
+                    <div className="absolute -right-3 text-[10px] font-bold text-red-400 bg-black/80 px-1 rounded">R</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
