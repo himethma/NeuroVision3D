@@ -29,6 +29,7 @@ const condaExe = config.condaExe || process.env.CONDA_EXE || (isWin ? 'conda.exe
 
 const backendCwd = path.join(rootDir, backendDir);
 const frontendCwd = path.join(rootDir, frontendDir);
+const frontendUrlFallback = config.frontendUrl || 'http://localhost:5173';
 
 function resolveSystemPython() {
   return isWin ? 'python' : 'python3';
@@ -41,11 +42,30 @@ function resolveVenvPython() {
   return path.join(backendCwd, rel);
 }
 
-function prefixStream(label, stream) {
+function prefixStream(label, stream, onLine) {
   const rl = readline.createInterface({ input: stream });
   rl.on('line', (line) => {
     process.stdout.write(`[${label}] ${line}\n`);
+    if (onLine) onLine(line);
   });
+}
+
+function openUrl(url) {
+  if (!url) return;
+  let cmd;
+  let args;
+  if (isWin) {
+    cmd = 'cmd';
+    args = ['/c', 'start', '', url];
+  } else if (process.platform === 'darwin') {
+    cmd = 'open';
+    args = [url];
+  } else {
+    cmd = 'xdg-open';
+    args = [url];
+  }
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+  child.unref();
 }
 
 function spawnBackend() {
@@ -85,10 +105,25 @@ function spawnFrontend() {
 const backend = spawnBackend();
 const frontend = spawnFrontend();
 
+let frontendOpened = false;
+function maybeOpenFrontend(line) {
+  if (frontendOpened) return;
+  const match = line.match(/https?:\/\/(?:localhost|127\\.0\\.0\\.1):\\d+\\/?/);
+  if (match) {
+    frontendOpened = true;
+    openUrl(match[0]);
+    return;
+  }
+  if (line.includes('ready in') || line.includes('VITE v')) {
+    frontendOpened = true;
+    openUrl(frontendUrlFallback);
+  }
+}
+
 prefixStream('backend', backend.stdout);
 prefixStream('backend', backend.stderr);
-prefixStream('frontend', frontend.stdout);
-prefixStream('frontend', frontend.stderr);
+prefixStream('frontend', frontend.stdout, maybeOpenFrontend);
+prefixStream('frontend', frontend.stderr, maybeOpenFrontend);
 
 let shuttingDown = false;
 
