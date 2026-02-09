@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
 
-export default function MriViewPage({ isActive = true }) {
+export default function MriViewPage() {
   const navigate = useNavigate();
   const {
     sessionId,
@@ -46,16 +46,6 @@ export default function MriViewPage({ isActive = true }) {
     loading: false,
     error: null,
   });
-
-  useEffect(() => {
-    if (!isActive || !slices?.slices) return;
-    const currentIndices = {
-      axial: slices.slices.axial?.index,
-      coronal: slices.slices.coronal?.index,
-      sagittal: slices.slices.sagittal?.index,
-    };
-    refreshSlices?.(currentIndices, selectedModality, selectedClasses);
-  }, [isActive, slices?.slices, selectedModality, selectedClasses, refreshSlices]);
 
   const handleSliceChange = (plane, value) => {
     const currentIndices = {
