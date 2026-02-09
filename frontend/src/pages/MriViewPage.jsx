@@ -198,16 +198,16 @@ export default function MriViewPage() {
                     type="checkbox"
                     checked={selectedClasses[2]}
                     onChange={() => toggleClass(2)}
-                    className="h-4 w-4 rounded border-slate-300 bg-white text-yellow-500 checked:bg-yellow-500 checked:border-yellow-500 focus:ring-0 focus:ring-offset-0 focus:border-yellow-500 focus:outline-none custom-checkbox"
+                    className="h-4 w-4 rounded border-slate-300 bg-white text-emerald-500 checked:bg-emerald-500 checked:border-emerald-500 focus:ring-0 focus:ring-offset-0 focus:border-emerald-500 focus:outline-none custom-checkbox"
                   />
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between items-center mb-1">
                     <span className="text-sm font-medium text-slate-900">Edema</span>
-                    <div className="size-3 rounded-full bg-yellow-500 shadow-sm"></div>
+                    <div className="size-3 rounded-full bg-emerald-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${Math.min(edema?.percentage || 72, 100)}%` }}></div>
+                    <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${Math.min(enhancing?.percentage || 18, 100)}%` }}></div>
                   </div>
                   <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(edema?.percentage || 128.5).toFixed(1)} cc</span>
                 </div>
@@ -219,16 +219,17 @@ export default function MriViewPage() {
                     type="checkbox"
                     checked={selectedClasses[3]}
                     onChange={() => toggleClass(3)}
-                    className="h-4 w-4 rounded border-slate-300 bg-white text-emerald-500 checked:bg-emerald-500 checked:border-emerald-500 focus:ring-0 focus:ring-offset-0 focus:border-emerald-500 focus:outline-none custom-checkbox"
+                    className="h-4 w-4 rounded border-slate-300 bg-white text-yellow-500 checked:bg-yellow-500 checked:border-yellow-500 focus:ring-0 focus:ring-offset-0 focus:border-yellow-500 focus:outline-none custom-checkbox"
                   />
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between items-center mb-1">
                     <span className="text-sm font-medium text-slate-900">Enhancing</span>
-                    <div className="size-3 rounded-full bg-emerald-500 shadow-sm"></div>
+                    <div className="size-3 rounded-full bg-yellow-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${Math.min(enhancing?.percentage || 18, 100)}%` }}></div>
+                    
+                    <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${Math.min(edema?.percentage || 72, 100)}%` }}></div>
                   </div>
                   <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(enhancing?.percentage || 18.4).toFixed(1)} cc</span>
                 </div>
