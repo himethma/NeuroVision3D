@@ -285,7 +285,8 @@ const Viewer3D = forwardRef(function Viewer3D({
     darkChrome = false,
     showControls = true,
     showDetailControls = true,
-    showHints = true
+    showHints = true,
+    onStateChange
 }, ref) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
@@ -350,13 +351,18 @@ const Viewer3D = forwardRef(function Viewer3D({
 
     const hasData = volumeData !== null;
 
+    useEffect(() => {
+        onStateChange?.({ autoRotate, hasData, loading, error });
+    }, [autoRotate, hasData, loading, error, onStateChange]);
+
     useImperativeHandle(ref, () => ({
         resetView: handleReset,
         toggleAutoRotate,
         setAutoRotate: (value) => setAutoRotate(Boolean(value)),
         capture: handleCapture,
-        isAutoRotating: () => autoRotate
-    }), [handleReset, toggleAutoRotate, handleCapture, autoRotate]);
+        isAutoRotating: () => autoRotate,
+        hasData: () => hasData
+    }), [handleReset, toggleAutoRotate, handleCapture, autoRotate, hasData]);
 
     return (
         <div className={`flex flex-col gap-3 h-full ${darkChrome ? 'text-white' : 'text-slate-900'}`}>

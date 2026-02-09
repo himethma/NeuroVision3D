@@ -31,6 +31,12 @@ export default function MriViewPage() {
   }, [selectedModalities]);
 
   const [selectedClasses, setSelectedClasses] = useState({ 1: true, 2: true, 3: true });
+  const [viewerState, setViewerState] = useState({
+    autoRotate: true,
+    hasData: false,
+    loading: false,
+    error: null,
+  });
 
   useEffect(() => {
     if (slices?.slices) {
@@ -403,9 +409,10 @@ export default function MriViewPage() {
               </div>
               <div className="flex flex-col gap-2 pointer-events-auto">
                 <button
-                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all"
+                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Reset View"
                   onClick={() => viewerRef.current?.resetView?.()}
+                  disabled={!viewerState.hasData || viewerState.loading || viewerState.error}
                 >
                   <span className="material-symbols-outlined text-[20px]">restart_alt</span>
                 </button>
@@ -414,12 +421,15 @@ export default function MriViewPage() {
                   title="Pause"
                   onClick={() => viewerRef.current?.toggleAutoRotate?.()}
                 >
-                  <span className="material-symbols-outlined text-[20px]">pause</span>
+                  <span className="material-symbols-outlined text-[20px]">
+                    {viewerState.autoRotate ? 'pause' : 'play_arrow'}
+                  </span>
                 </button>
                 <button
-                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all"
+                  className="size-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-50 hover:border-slate-300 shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Capture Snapshot"
                   onClick={() => viewerRef.current?.capture?.()}
+                  disabled={!viewerState.hasData || viewerState.loading || viewerState.error}
                 >
                   <span className="material-symbols-outlined text-[20px]">photo_camera</span>
                 </button>
@@ -446,6 +456,7 @@ export default function MriViewPage() {
                     showControls={false}
                     showDetailControls={false}
                     showHints={false}
+                    onStateChange={setViewerState}
                   />
                 </div>
                 <div className="absolute bottom-8 right-8 w-16 h-16 pointer-events-none opacity-80 z-20">
