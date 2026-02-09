@@ -12,6 +12,7 @@ export function SessionProvider({ children }) {
     );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useSessionContext() {
     const context = useContext(SessionContext);
     if (!context) {

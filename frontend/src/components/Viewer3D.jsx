@@ -3,7 +3,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { Box, RotateCcw, Pause, Play, Loader, ZoomIn, ZoomOut, Camera } from 'lucide-react';
-import './Viewer3D.css';
 
 // API base URL
 const API_BASE = 'http://localhost:8000';
@@ -140,19 +139,10 @@ void main() {
 function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClasses }) {
     const meshRef = useRef();
     const { camera } = useThree();
-    const texturesRef = useRef({ volume: null, mask: null });
 
     // Create 3D textures from volume data
-    const { volumeTexture, maskTexture, uniforms } = useMemo(() => {
-        if (!volumeData) return { volumeTexture: null, maskTexture: null, uniforms: null };
-
-        // Dispose of old textures
-        if (texturesRef.current.volume) {
-            texturesRef.current.volume.dispose();
-        }
-        if (texturesRef.current.mask) {
-            texturesRef.current.mask.dispose();
-        }
+    const { uniforms, textures } = useMemo(() => {
+        if (!volumeData) return { uniforms: null, textures: null };
 
         const [width, height, depth] = volumeData.dimensions;
 
@@ -200,37 +190,28 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
         mskTexture.wrapR = THREE.ClampToEdgeWrapping;
         mskTexture.needsUpdate = true;
 
-        // Store references for cleanup
-        texturesRef.current.volume = volTexture;
-        texturesRef.current.mask = mskTexture;
-
         const shaderUniforms = {
             volumeTexture: { value: volTexture },
             maskTexture: { value: mskTexture },
             volumeSize: { value: new THREE.Vector3(width, height, depth) },
             brightness: { value: 0.0 },
             contrast: { value: 1.2 },
-            selectedClasses: { value: [false, true, true, true] } // Default all enabled
+            selectedClasses: { value: [false, !!selectedClasses[1], !!selectedClasses[2], !!selectedClasses[3]] }
         };
 
         return {
-            volumeTexture: volTexture,
-            maskTexture: mskTexture,
-            uniforms: shaderUniforms
+            uniforms: shaderUniforms,
+            textures: { volume: volTexture, mask: mskTexture }
         };
-    }, [volumeData, selectedModality]);
+    }, [volumeData, selectedModality, selectedClasses]);
 
-    // Cleanup textures on unmount
+    // Cleanup textures on unmount or when textures change
     useEffect(() => {
         return () => {
-            if (texturesRef.current.volume) {
-                texturesRef.current.volume.dispose();
-            }
-            if (texturesRef.current.mask) {
-                texturesRef.current.mask.dispose();
-            }
+            textures?.volume?.dispose();
+            textures?.mask?.dispose();
         };
-    }, []);
+    }, [textures]);
 
     // Auto-rotation animation
     useFrame((state, delta) => {
@@ -244,18 +225,6 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
         camera.position.set(0, 0, 2);
         camera.lookAt(0, 0, 0);
     }, [camera]);
-
-    // Update selectedClasses uniform when state changes
-    useEffect(() => {
-        if (uniforms && uniforms.selectedClasses) {
-            uniforms.selectedClasses.value = [
-                false,  // Index 0 unused
-                selectedClasses[1],
-                selectedClasses[2],
-                selectedClasses[3]
-            ];
-        }
-    }, [selectedClasses, uniforms]);
 
     if (!uniforms) return null;
 
@@ -274,7 +243,7 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
 }
 
 // Controls component to handle orbit controls
-function Controls({ autoRotate, controlsRef }) {
+function Controls({ controlsRef }) {
     return (
         <OrbitControls
             ref={controlsRef}
@@ -296,7 +265,10 @@ export default function Viewer3D({
     toggleClass,
     showAllClasses,
     hideAllClasses,
-    availableModalities = ['flair', 't1ce']
+    availableModalities = ['flair', 't1ce'],
+    darkChrome = false,
+    showControls = true,
+    showDetailControls = true
 }) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
@@ -358,128 +330,101 @@ export default function Viewer3D({
     const hasData = volumeData !== null;
 
     return (
-        <div className="card viewer-3d">
-            <div className="card-header">
-                <h3 className="card-title">
-                    <Box size={20} />
-                    3D Brain View
-                </h3>
-                <div className="header-controls">
-                    <button
-                        className={`btn btn-icon ${autoRotate ? 'active' : ''}`}
-                        onClick={() => setAutoRotate(!autoRotate)}
-                        title={autoRotate ? 'Pause rotation' : 'Resume rotation'}
-                    >
-                        {autoRotate ? <Pause size={18} /> : <Play size={18} />}
-                    </button>
-                    <button
-                        className="btn btn-icon"
-                        onClick={handleCapture}
-                        title="Capture view as PNG"
-                        disabled={!hasData}
-                    >
-                        <Camera size={18} />
-                    </button>
-                    <button
-                        className="btn btn-icon"
-                        onClick={handleReset}
-                        title="Reset view"
-                    >
-                        <RotateCcw size={18} />
-                    </button>
-                </div>
-            </div>
-
-            {/* Modality Selection */}
-            <div className="modality-selector">
-                <span className="selector-label">Modality:</span>
-                <div className="modality-buttons">
-                    <button
-                        className={`modality-btn ${selectedModality === 'flair' ? 'active' : ''}`}
-                        onClick={() => setSelectedModality('flair')}
-                        disabled={loading}
-                    >
-                        FLAIR
-                    </button>
-                    <button
-                        className={`modality-btn ${selectedModality === 't1ce' ? 'active' : ''}`}
-                        onClick={() => setSelectedModality('t1ce')}
-                        disabled={loading}
-                    >
-                        T1ce
-                    </button>
-                    {availableModalities?.includes('t2') && (
+        <div className={`flex flex-col gap-3 h-full ${darkChrome ? 'text-white' : 'text-slate-900'}`}>
+            {showControls && (
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                        <Box size={18} className={darkChrome ? 'text-blue-200' : 'text-primary'} />
+                        <span>3D Brain View</span>
+                    </div>
+                    <div className="flex items-center gap-2">
                         <button
-                            className={`modality-btn ${selectedModality === 't2' ? 'active' : ''}`}
-                            onClick={() => setSelectedModality('t2')}
-                            disabled={loading}
+                            className={`h-9 w-9 rounded-lg border ${darkChrome ? 'border-slate-700/60 bg-white/10 text-white hover:bg-white/20' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'} transition-colors flex items-center justify-center shadow-sm`}
+                            onClick={() => setAutoRotate(!autoRotate)}
+                            title={autoRotate ? 'Pause rotation' : 'Resume rotation'}
                         >
-                            T2
+                            {autoRotate ? <Pause size={16} /> : <Play size={16} />}
                         </button>
-                    )}
-                    {availableModalities?.includes('t1') && (
                         <button
-                            className={`modality-btn ${selectedModality === 't1' ? 'active' : ''}`}
-                            onClick={() => setSelectedModality('t1')}
-                            disabled={loading}
+                            className={`h-9 w-9 rounded-lg border ${darkChrome ? 'border-slate-700/60 bg-white/10 text-white hover:bg-white/20' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'} transition-colors flex items-center justify-center shadow-sm disabled:opacity-40`}
+                            onClick={handleCapture}
+                            title="Capture view as PNG"
+                            disabled={!hasData}
                         >
-                            T1
+                            <Camera size={16} />
                         </button>
-                    )}
+                        <button
+                            className={`h-9 w-9 rounded-lg border ${darkChrome ? 'border-slate-700/60 bg-white/10 text-white hover:bg-white/20' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'} transition-colors flex items-center justify-center shadow-sm`}
+                            onClick={handleReset}
+                            title="Reset view"
+                        >
+                            <RotateCcw size={16} />
+                        </button>
+                    </div>
                 </div>
-            </div>
+            )}
 
-            {/* Tumor Class Toggles */}
-            <div className="class-toggles">
-                <span className="selector-label">Tumor:</span>
-                <div className="toggle-buttons">
-                    <label className={`toggle-item ${selectedClasses[1] ? 'active' : ''}`}>
-                        <input
-                            type="checkbox"
-                            checked={selectedClasses[1]}
-                            onChange={() => toggleClass(1)}
-                        />
-                        <span className="toggle-color necrotic"></span>
-                        <span>Necrotic</span>
-                    </label>
-                    <label className={`toggle-item ${selectedClasses[2] ? 'active' : ''}`}>
-                        <input
-                            type="checkbox"
-                            checked={selectedClasses[2]}
-                            onChange={() => toggleClass(2)}
-                        />
-                        <span className="toggle-color edema"></span>
-                        <span>Edema</span>
-                    </label>
-                    <label className={`toggle-item ${selectedClasses[3] ? 'active' : ''}`}>
-                        <input
-                            type="checkbox"
-                            checked={selectedClasses[3]}
-                            onChange={() => toggleClass(3)}
-                        />
-                        <span className="toggle-color enhancing"></span>
-                        <span>Enhancing</span>
-                    </label>
-                </div>
-                <div className="toggle-actions">
-                    <button className="toggle-action-btn" onClick={showAllClasses}>Show All</button>
-                    <button className="toggle-action-btn" onClick={hideAllClasses}>Hide All</button>
-                </div>
-            </div>
+            {showDetailControls && (
+                <>
+                    <div className={`flex flex-wrap items-center gap-2 text-xs font-medium ${darkChrome ? 'text-slate-200' : 'text-slate-700'}`}>
+                        <span className="uppercase tracking-wide text-[10px] text-slate-500">Modality</span>
+                        {availableModalities.map((mod) => (
+                            <button
+                                key={mod}
+                                className={`px-3 py-1 rounded-lg border transition-colors text-sm font-semibold ${selectedModality === mod
+                                    ? 'border-primary bg-blue-50 text-primary'
+                                    : darkChrome
+                                        ? 'border-slate-700/70 text-slate-200 bg-white/5 hover:bg-white/10'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                    }`}
+                                onClick={() => setSelectedModality(mod)}
+                                disabled={loading}
+                            >
+                                {mod.toUpperCase()}
+                            </button>
+                        ))}
+                    </div>
 
-            {/* Three.js Canvas */}
-            <div className="canvas-container threejs-container">
+                    <div className={`flex flex-wrap items-center gap-3 text-xs ${darkChrome ? 'text-slate-200' : 'text-slate-700'}`}>
+                        <span className="uppercase tracking-wide text-[10px] text-slate-500">Tumor</span>
+                        {[1, 2, 3].map((id) => (
+                            <label
+                                key={id}
+                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors ${selectedClasses[id]
+                                    ? 'border-primary/80 bg-blue-50 text-slate-900'
+                                    : darkChrome
+                                        ? 'border-slate-700 bg-white/5 text-slate-200 hover:bg-white/10'
+                                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                    }`}
+                            >
+                                <input
+                                    type="checkbox"
+                                    className="h-4 w-4 accent-primary"
+                                    checked={selectedClasses[id]}
+                                    onChange={() => toggleClass(id)}
+                                />
+                                <span className={`w-2.5 h-2.5 rounded-full ${id === 1 ? 'bg-red-500' : id === 2 ? 'bg-green-500' : 'bg-yellow-400'}`} />
+                                <span>{id === 1 ? 'Necrotic' : id === 2 ? 'Edema' : 'Enhancing'}</span>
+                            </label>
+                        ))}
+                        <button className="text-xs text-slate-500 underline underline-offset-4" onClick={showAllClasses}>Show all</button>
+                        <button className="text-xs text-slate-500 underline underline-offset-4" onClick={hideAllClasses}>Hide all</button>
+                    </div>
+                </>
+            )}
+
+            <div className={`relative w-full rounded-xl overflow-hidden ${darkChrome ? 'border border-slate-700/60 bg-gradient-to-br from-slate-900 to-slate-800' : 'border border-slate-200 bg-gradient-to-br from-slate-900 to-slate-800'} min-h-[360px]`}>
                 {loading ? (
-                    <div className="loading-state">
-                        <Loader size={48} className="spin" />
-                        <p>Loading 3D volume data...</p>
-                        <span className="text-muted">This may take a moment</span>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-200">
+                        <Loader size={48} className="animate-spin" />
+                        <p className="text-sm">Loading 3D volume data...</p>
+                        <span className="text-xs text-slate-400">This may take a moment</span>
                     </div>
                 ) : error ? (
-                    <div className="error-state">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-200">
                         <Box size={48} />
                         <p>Error loading visualization</p>
-                        <span className="text-muted">{error}</span>
+                        <span className="text-xs text-slate-400">{error}</span>
                     </div>
                 ) : hasData ? (
                     <Canvas
@@ -495,18 +440,18 @@ export default function Viewer3D({
                             autoRotate={autoRotate}
                             selectedClasses={selectedClasses}
                         />
-                        <Controls autoRotate={autoRotate} controlsRef={controlsRef} />
+                        <Controls controlsRef={controlsRef} />
                     </Canvas>
                 ) : (
-                    <div className="empty-canvas">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-200">
                         <Box size={48} />
                         <p>No 3D data available</p>
-                        <span className="text-muted">Complete segmentation to view brain in 3D</span>
+                        <span className="text-xs text-slate-400">Complete segmentation to view brain in 3D</span>
                     </div>
                 )}
             </div>
 
-            <div className="controls-hint">
+            <div className={`flex items-center justify-between text-xs ${darkChrome ? 'text-slate-300' : 'text-slate-500'}`}>
                 <span>🖱️ Drag to rotate • Scroll to zoom</span>
                 <span>🔄 {autoRotate ? 'Auto-rotating' : 'Manual control'}</span>
             </div>
