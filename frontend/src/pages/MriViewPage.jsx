@@ -75,10 +75,29 @@ export default function MriViewPage() {
       t1: false,
       [id]: true,
     });
+    if (slices?.slices) {
+      const currentIndices = {
+        axial: slices.slices.axial?.index,
+        coronal: slices.slices.coronal?.index,
+        sagittal: slices.slices.sagittal?.index,
+      };
+      refreshSlices?.(currentIndices, id, selectedClasses);
+    }
   };
 
   const toggleClass = (id) => {
-    setSelectedClasses(prev => ({ ...prev, [id]: !prev[id] }));
+    setSelectedClasses(prev => {
+      const next = { ...prev, [id]: !prev[id] };
+      if (slices?.slices) {
+        const currentIndices = {
+          axial: slices.slices.axial?.index,
+          coronal: slices.slices.coronal?.index,
+          sagittal: slices.slices.sagittal?.index,
+        };
+        refreshSlices?.(currentIndices, selectedModality, next);
+      }
+      return next;
+    });
   };
 
   return (
@@ -243,10 +262,22 @@ export default function MriViewPage() {
               <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
                 Slice: {axial?.index ?? '--'}/{axial?.max_index ?? '--'}
               </div>
-              <div
-                className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={axial?.brain ? { backgroundImage: `url('data:image/png;base64,${axial.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
-              >
+              <div className="w-full h-full relative">
+                {axial?.brain && (
+                  <img
+                    alt="Axial View MRI Brain Scan"
+                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                    src={`data:image/png;base64,${axial.brain}`}
+                  />
+                )}
+                {axial?.mask && (
+                  <img
+                    alt="Axial tumor mask"
+                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                    src={`data:image/png;base64,${axial.mask}`}
+                  />
+                )}
                 <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-12 bg-red-500/30 blur-md rounded-full mix-blend-overlay"></div>
@@ -270,10 +301,22 @@ export default function MriViewPage() {
               <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
                 Slice: {sagittal?.index ?? '--'}/{sagittal?.max_index ?? '--'}
               </div>
-              <div
-                className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={sagittal?.brain ? { backgroundImage: `url('data:image/png;base64,${sagittal.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
-              >
+              <div className="w-full h-full relative">
+                {sagittal?.brain && (
+                  <img
+                    alt="Sagittal View MRI Brain Scan"
+                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                    src={`data:image/png;base64,${sagittal.brain}`}
+                  />
+                )}
+                {sagittal?.mask && (
+                  <img
+                    alt="Sagittal tumor mask"
+                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                    src={`data:image/png;base64,${sagittal.mask}`}
+                  />
+                )}
                 <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
                 <div className="absolute top-[60%] left-[40%] -translate-x-1/2 -translate-y-1/2 w-12 h-10 bg-yellow-500/30 blur-md rounded-full mix-blend-overlay"></div>
@@ -297,10 +340,22 @@ export default function MriViewPage() {
               <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
                 Slice: {coronal?.index ?? '--'}/{coronal?.max_index ?? '--'}
               </div>
-              <div
-                className="w-full h-full bg-center bg-cover opacity-80 group-hover:opacity-100 transition-opacity relative"
-                style={coronal?.brain ? { backgroundImage: `url('data:image/png;base64,${coronal.brain}')`, filter: 'grayscale(100%) contrast(1.2)' } : undefined}
-              >
+              <div className="w-full h-full relative">
+                {coronal?.brain && (
+                  <img
+                    alt="Coronal View MRI Brain Scan"
+                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                    src={`data:image/png;base64,${coronal.brain}`}
+                  />
+                )}
+                {coronal?.mask && (
+                  <img
+                    alt="Coronal tumor mask"
+                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                    src={`data:image/png;base64,${coronal.mask}`}
+                  />
+                )}
                 <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
                 <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
               </div>
