@@ -31,3 +31,4 @@ dev.config.json
 
 # Ignore IDE settings
 .vscode/
+.codex/
