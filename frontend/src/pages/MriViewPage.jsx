@@ -252,125 +252,138 @@ export default function MriViewPage() {
           </div>
         </aside>
 
-        <main className="flex-1 grid grid-cols-12 h-full bg-slate-200 gap-[1px]">
-          <div className="col-span-4 flex flex-col h-full bg-white">
+        <main className="flex-1 min-h-0 grid grid-cols-12 h-full bg-slate-200 gap-[1px]">
+          <div className="col-span-4 flex flex-col h-full min-h-0 bg-white">
             <div className="h-10 border-b border-border-light bg-surface-light flex items-center px-4 shrink-0">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Orthogonal Views</h3>
             </div>
 
-            <div className="flex-1 relative border-b border-white group overflow-hidden bg-black">
-              <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-primary border border-primary/30">AXIAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
-                Slice: {axial?.index ?? '--'}/{axial?.max_index ?? '--'}
-              </div>
-              <div className="w-full h-full relative">
-                {axial?.brain && (
-                  <img
-                    alt="Axial View MRI Brain Scan"
-                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
-                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
-                    src={`data:image/png;base64,${axial.brain}`}
-                  />
-                )}
-                {axial?.mask && (
-                  <img
-                    alt="Axial tumor mask"
-                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
-                    src={`data:image/png;base64,${axial.mask}`}
-                  />
-                )}
-                <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
-                <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-12 bg-red-500/30 blur-md rounded-full mix-blend-overlay"></div>
-              </div>
-              <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
-                <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
-                <input
-                  className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
-                  min="0"
-                  max={axial?.max_index ?? 0}
-                  type="range"
-                  value={axial?.index ?? 0}
-                  onChange={(e) => handleSliceChange('axial', Number(e.target.value))}
-                  disabled={!axial?.brain}
-                />
-              </div>
-            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto bg-black" style={{ scrollbarGutter: 'stable' }}>
+              <div className="flex flex-col">
+                <div
+                  className="relative w-full shrink-0 border-b border-white group overflow-hidden bg-black"
+                  style={{ aspectRatio: '1 / 1' }}
+                >
+                  <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-primary border border-primary/30">AXIAL</div>
+                  <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                    Slice: {axial?.index ?? '--'}/{axial?.max_index ?? '--'}
+                  </div>
+                  <div className="w-full h-full relative">
+                    {axial?.brain && (
+                      <img
+                        alt="Axial View MRI Brain Scan"
+                        className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                        style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                        src={`data:image/png;base64,${axial.brain}`}
+                      />
+                    )}
+                    {axial?.mask && (
+                      <img
+                        alt="Axial tumor mask"
+                        className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                        src={`data:image/png;base64,${axial.mask}`}
+                      />
+                    )}
+                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
+                    <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-12 bg-red-500/30 blur-md rounded-full mix-blend-overlay"></div>
+                  </div>
+                  <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
+                    <input
+                      className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
+                      min="0"
+                      max={axial?.max_index ?? 0}
+                      type="range"
+                      value={axial?.index ?? 0}
+                      onChange={(e) => handleSliceChange('axial', Number(e.target.value))}
+                      disabled={!axial?.brain}
+                    />
+                  </div>
+                </div>
 
-            <div className="flex-1 relative border-b border-white group overflow-hidden bg-black">
-              <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-green-400 border border-green-400/30">SAGITTAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
-                Slice: {sagittal?.index ?? '--'}/{sagittal?.max_index ?? '--'}
-              </div>
-              <div className="w-full h-full relative">
-                {sagittal?.brain && (
-                  <img
-                    alt="Sagittal View MRI Brain Scan"
-                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
-                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
-                    src={`data:image/png;base64,${sagittal.brain}`}
-                  />
-                )}
-                {sagittal?.mask && (
-                  <img
-                    alt="Sagittal tumor mask"
-                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
-                    src={`data:image/png;base64,${sagittal.mask}`}
-                  />
-                )}
-                <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
-                <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
-                <div className="absolute top-[60%] left-[40%] -translate-x-1/2 -translate-y-1/2 w-12 h-10 bg-yellow-500/30 blur-md rounded-full mix-blend-overlay"></div>
-              </div>
-              <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
-                <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
-                <input
-                  className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-green-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
-                  min="0"
-                  max={sagittal?.max_index ?? 0}
-                  type="range"
-                  value={sagittal?.index ?? 0}
-                  onChange={(e) => handleSliceChange('sagittal', Number(e.target.value))}
-                  disabled={!sagittal?.brain}
-                />
-              </div>
-            </div>
+                <div
+                  className="relative w-full shrink-0 border-b border-white group overflow-hidden bg-black"
+                  style={{ aspectRatio: '1 / 1' }}
+                >
+                  <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-green-400 border border-green-400/30">SAGITTAL</div>
+                  <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                    Slice: {sagittal?.index ?? '--'}/{sagittal?.max_index ?? '--'}
+                  </div>
+                  <div className="w-full h-full relative">
+                    {sagittal?.brain && (
+                      <img
+                        alt="Sagittal View MRI Brain Scan"
+                        className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                        style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                        src={`data:image/png;base64,${sagittal.brain}`}
+                      />
+                    )}
+                    {sagittal?.mask && (
+                      <img
+                        alt="Sagittal tumor mask"
+                        className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                        src={`data:image/png;base64,${sagittal.mask}`}
+                      />
+                    )}
+                    <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
+                    <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
+                    <div className="absolute top-[60%] left-[40%] -translate-x-1/2 -translate-y-1/2 w-12 h-10 bg-yellow-500/30 blur-md rounded-full mix-blend-overlay"></div>
+                  </div>
+                  <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
+                    <input
+                      className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-green-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
+                      min="0"
+                      max={sagittal?.max_index ?? 0}
+                      type="range"
+                      value={sagittal?.index ?? 0}
+                      onChange={(e) => handleSliceChange('sagittal', Number(e.target.value))}
+                      disabled={!sagittal?.brain}
+                    />
+                  </div>
+                </div>
 
-            <div className="flex-1 relative group overflow-hidden bg-black">
-              <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-blue-400 border border-blue-400/30">CORONAL</div>
-              <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
-                Slice: {coronal?.index ?? '--'}/{coronal?.max_index ?? '--'}
-              </div>
-              <div className="w-full h-full relative">
-                {coronal?.brain && (
-                  <img
-                    alt="Coronal View MRI Brain Scan"
-                    className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
-                    style={{ filter: 'grayscale(100%) contrast(1.2)' }}
-                    src={`data:image/png;base64,${coronal.brain}`}
-                  />
-                )}
-                {coronal?.mask && (
-                  <img
-                    alt="Coronal tumor mask"
-                    className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
-                    src={`data:image/png;base64,${coronal.mask}`}
-                  />
-                )}
-                <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
-                <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
-              </div>
-              <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
-                <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
-                <input
-                  className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-blue-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
-                  min="0"
-                  max={coronal?.max_index ?? 0}
-                  type="range"
-                  value={coronal?.index ?? 0}
-                  onChange={(e) => handleSliceChange('coronal', Number(e.target.value))}
-                  disabled={!coronal?.brain}
-                />
+                <div
+                  className="relative w-full shrink-0 group overflow-hidden bg-black"
+                  style={{ aspectRatio: '1 / 1' }}
+                >
+                  <div className="absolute top-3 left-3 z-10 bg-black/60 backdrop-blur-sm px-2 py-1 rounded text-xs font-bold text-blue-400 border border-blue-400/30">CORONAL</div>
+                  <div className="absolute top-3 right-3 z-10 text-[10px] font-mono text-slate-400">
+                    Slice: {coronal?.index ?? '--'}/{coronal?.max_index ?? '--'}
+                  </div>
+                  <div className="w-full h-full relative">
+                    {coronal?.brain && (
+                      <img
+                        alt="Coronal View MRI Brain Scan"
+                        className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                        style={{ filter: 'grayscale(100%) contrast(1.2)' }}
+                        src={`data:image/png;base64,${coronal.brain}`}
+                      />
+                    )}
+                    {coronal?.mask && (
+                      <img
+                        alt="Coronal tumor mask"
+                        className="absolute inset-0 w-full h-full object-cover mix-blend-screen opacity-80"
+                        src={`data:image/png;base64,${coronal.mask}`}
+                      />
+                    )}
+                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
+                    <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
+                  </div>
+                  <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
+                    <input
+                      className="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-blue-400 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_rgba(0,0,0,1)] hover:[&::-webkit-slider-thumb]:scale-125 transition-all"
+                      min="0"
+                      max={coronal?.max_index ?? 0}
+                      type="range"
+                      value={coronal?.index ?? 0}
+                      onChange={(e) => handleSliceChange('coronal', Number(e.target.value))}
+                      disabled={!coronal?.brain}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
