@@ -437,9 +437,9 @@ export default function MriViewPage() {
             </div>
 
             <div className="flex-1 w-full h-full relative flex items-center justify-center perspective-1000 z-10">
-              <div className="relative w-[500px] h-[500px] rounded-full opacity-90 animate-pulse-slow">
+              <div className="relative w-[500px] h-[500px] rounded-full opacity-90">
                 <div className="absolute inset-0 bg-gradient-to-t from-primary/10 via-primary/5 to-transparent rounded-full blur-3xl"></div>
-                <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl animate-pulse mix-blend-screen"></div>
+                <div className="absolute top-[35%] left-[48%] w-24 h-24 bg-red-600/40 rounded-full blur-xl mix-blend-screen"></div>
                 <div className="w-full h-full">
                   <Viewer3D
                     ref={viewerRef}
