@@ -67,10 +67,6 @@ export default function MriViewPage() {
   const sagittal = slices?.slices?.sagittal || null;
   const coronal = slices?.slices?.coronal || null;
 
-  const toggleModality = (id) => {
-    setSelectedModalities(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
   const setActiveModality = (id) => {
     setSelectedModalities({
       flair: false,
@@ -133,7 +129,7 @@ export default function MriViewPage() {
                       <input
                         type="checkbox"
                         checked={checked}
-                        onChange={() => toggleModality(mod.id)}
+                      onChange={() => setActiveModality(mod.id)}
                         className="h-4 w-4 rounded border-slate-300 bg-white text-primary checked:bg-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none custom-checkbox"
                       />
                       <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900">{mod.label}</span>
