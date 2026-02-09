@@ -226,10 +226,25 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
         camera.lookAt(0, 0, 0);
     }, [camera]);
 
+    // Update class visibility without recreating textures
+    useEffect(() => {
+        if (uniforms?.selectedClasses) {
+            // eslint-disable-next-line react-hooks/immutability
+            uniforms.selectedClasses.value = [
+                false,
+                !!selectedClasses[1],
+                !!selectedClasses[2],
+                !!selectedClasses[3]
+            ];
+        }
+    }, [selectedClasses, uniforms]);
+
     if (!uniforms) return null;
 
+    const meshKey = `volume-${selectedModality}-${selectedClasses[1] ? 1 : 0}-${selectedClasses[2] ? 1 : 0}-${selectedClasses[3] ? 1 : 0}`;
+
     return (
-        <mesh ref={meshRef} key={`volume-${selectedModality}`}>
+        <mesh ref={meshRef} key={meshKey}>
             <boxGeometry args={[1, 1, 1]} />
             <shaderMaterial
                 vertexShader={vertexShader}
