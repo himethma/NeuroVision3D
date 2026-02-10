@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const net = require('net');
+const { execFileSync } = require('child_process');
 const { spawn } = require('child_process');
 
 const rootDir = __dirname;
@@ -26,10 +28,12 @@ const backendApp = config.backendApp || 'main:app';
 const envProvider = (config.envProvider || 'venv').toLowerCase();
 const envName = config.envName || 'venv';
 const condaExe = config.condaExe || process.env.CONDA_EXE || (isWin ? 'conda.exe' : 'conda');
+const backendPort = Number(config.backendPort || 8000);
+const frontendPort = Number(config.frontendPort || 5173);
 
 const backendCwd = path.join(rootDir, backendDir);
 const frontendCwd = path.join(rootDir, frontendDir);
-const frontendUrlFallback = config.frontendUrl || 'http://localhost:5173';
+const frontendUrlFallback = config.frontendUrl || `http://localhost:${frontendPort}`;
 
 function resolveSystemPython() {
   return isWin ? 'python' : 'python3';
@@ -102,56 +106,166 @@ function spawnFrontend() {
   });
 }
 
-const backend = spawnBackend();
-const frontend = spawnFrontend();
+function askYesNo(question) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    rl.question(question, (answer) => {
+      rl.close();
+      const normalized = answer.trim().toLowerCase();
+      resolve(normalized === 'y' || normalized === 'yes');
+    });
+  });
+}
 
-let frontendOpened = false;
-function maybeOpenFrontend(line) {
-  if (frontendOpened) return;
-  const match = line.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+\/?/);
-  if (match) {
-    frontendOpened = true;
-    openUrl(match[0]);
-    return;
-  }
-  if (line.includes('ready in') || line.includes('VITE v')) {
-    frontendOpened = true;
-    openUrl(frontendUrlFallback);
+function isPortInUse(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host: '127.0.0.1' });
+    const done = (inUse) => {
+      socket.removeAllListeners();
+      socket.destroy();
+      resolve(inUse);
+    };
+    socket.setTimeout(500);
+    socket.on('connect', () => done(true));
+    socket.on('timeout', () => done(false));
+    socket.on('error', () => done(false));
+  });
+}
+
+function killPortUnix(port) {
+  try {
+    const output = execFileSync('lsof', ['-ti', `tcp:${port}`], { encoding: 'utf8' }).trim();
+    if (!output) return [];
+    const pids = output.split(/\s+/).map((value) => Number(value)).filter(Boolean);
+    pids.forEach((pid) => {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch (err) {
+        console.error(`Failed to kill PID ${pid} on port ${port}: ${err.message}`);
+      }
+    });
+    return pids;
+  } catch (err) {
+    if (err.stdout && String(err.stdout).trim() === '') return [];
+    console.error(`Unable to find process using port ${port}: ${err.message}`);
+    return [];
   }
 }
 
-prefixStream('backend', backend.stdout);
-prefixStream('backend', backend.stderr);
-prefixStream('frontend', frontend.stdout, maybeOpenFrontend);
-prefixStream('frontend', frontend.stderr, maybeOpenFrontend);
-
-let shuttingDown = false;
-
-function shutdown(code) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  if (backend && !backend.killed) backend.kill('SIGTERM');
-  if (frontend && !frontend.killed) frontend.kill('SIGTERM');
-  process.exit(code);
+function killPortWin(port) {
+  let output;
+  try {
+    output = execFileSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' });
+  } catch (err) {
+    console.error(`Unable to inspect ports on Windows: ${err.message}`);
+    return [];
+  }
+  const pids = new Set();
+  output.split('\n').forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('TCP')) return;
+    const parts = trimmed.split(/\s+/);
+    if (parts.length < 5) return;
+    const localAddress = parts[1];
+    const state = parts[3];
+    const pid = Number(parts[4]);
+    if (!Number.isFinite(pid)) return;
+    if (state !== 'LISTENING') return;
+    if (localAddress.endsWith(`:${port}`)) {
+      pids.add(pid);
+    }
+  });
+  pids.forEach((pid) => {
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' });
+    } catch (err) {
+      console.error(`Failed to kill PID ${pid} on port ${port}: ${err.message}`);
+    }
+  });
+  return Array.from(pids);
 }
 
-backend.on('exit', (code) => {
-  if (code !== 0) {
-    console.error(`Backend exited with code ${code}`);
-    shutdown(code || 1);
-  } else {
-    shutdown(0);
+async function ensurePortFree(name, port) {
+  if (!Number.isFinite(port)) return;
+  const inUse = await isPortInUse(port);
+  if (!inUse) return;
+  const approved = await askYesNo(`${name} port ${port} is already in use. Kill the process using it? (y/N) `);
+  if (!approved) {
+    console.error(`${name} port ${port} is already in use. Aborting.`);
+    process.exit(1);
   }
-});
-
-frontend.on('exit', (code) => {
-  if (code !== 0) {
-    console.error(`Frontend exited with code ${code}`);
-    shutdown(code || 1);
-  } else {
-    shutdown(0);
+  const killed = isWin ? killPortWin(port) : killPortUnix(port);
+  if (!killed.length) {
+    console.error(`No processes were killed for ${name} port ${port}. Aborting.`);
+    process.exit(1);
   }
-});
+  const stillInUse = await isPortInUse(port);
+  if (stillInUse) {
+    console.error(`${name} port ${port} is still in use after attempting to kill processes. Aborting.`);
+    process.exit(1);
+  }
+}
 
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
+async function start() {
+  await ensurePortFree('Backend', backendPort);
+  await ensurePortFree('Frontend', frontendPort);
+
+  const backend = spawnBackend();
+  const frontend = spawnFrontend();
+
+  let frontendOpened = false;
+  function maybeOpenFrontend(line) {
+    if (frontendOpened) return;
+    const match = line.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+\/?/);
+    if (match) {
+      frontendOpened = true;
+      openUrl(match[0]);
+      return;
+    }
+    if (line.includes('ready in') || line.includes('VITE v')) {
+      frontendOpened = true;
+      openUrl(frontendUrlFallback);
+    }
+  }
+
+  prefixStream('backend', backend.stdout);
+  prefixStream('backend', backend.stderr);
+  prefixStream('frontend', frontend.stdout, maybeOpenFrontend);
+  prefixStream('frontend', frontend.stderr, maybeOpenFrontend);
+
+  let shuttingDown = false;
+
+  function shutdown(code) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (backend && !backend.killed) backend.kill('SIGTERM');
+    if (frontend && !frontend.killed) frontend.kill('SIGTERM');
+    process.exit(code);
+  }
+
+  backend.on('exit', (code) => {
+    if (code !== 0) {
+      console.error(`Backend exited with code ${code}`);
+      shutdown(code || 1);
+    } else {
+      shutdown(0);
+    }
+  });
+
+  frontend.on('exit', (code) => {
+    if (code !== 0) {
+      console.error(`Frontend exited with code ${code}`);
+      shutdown(code || 1);
+    } else {
+      shutdown(0);
+    }
+  });
+
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+}
+
+start().catch((err) => {
+  console.error(`Failed to start dev servers: ${err.message}`);
+  process.exit(1);
+});
