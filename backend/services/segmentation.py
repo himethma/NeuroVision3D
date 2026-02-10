@@ -232,26 +232,42 @@ def postprocess_prediction(prediction: np.ndarray, original_shape: Tuple[int, in
     return full_mask
 
 
-def calculate_segmentation_stats(mask: np.ndarray) -> Dict[str, Any]:
+def calculate_segmentation_stats(mask: np.ndarray, voxel_volume_mm3: Optional[float] = None) -> Dict[str, Any]:
     """Calculate statistics from segmentation mask"""
     stats = {
         "total_voxels": int(np.prod(mask.shape)),
         "tumor_voxels": int(np.sum(mask > 0)),
         "classes": {}
     }
-    
+
+    tumor_voxels = stats["tumor_voxels"]
+    voxel_volume_mm3 = float(voxel_volume_mm3) if voxel_volume_mm3 else None
+    if voxel_volume_mm3 is not None and voxel_volume_mm3 <= 0:
+        voxel_volume_mm3 = None
+
     for class_id, class_name in SEGMENT_CLASSES.items():
         voxel_count = int(np.sum(mask == class_id))
         percentage = (voxel_count / stats["total_voxels"]) * 100
+        volume_cc = None
+        if voxel_volume_mm3 is not None:
+            volume_cc = (voxel_count * voxel_volume_mm3) / 1000
+        percentage_of_tumor = 0.0
+        if tumor_voxels > 0 and class_id != 0:
+            percentage_of_tumor = (voxel_count / tumor_voxels) * 100
         stats["classes"][class_name] = {
             "voxel_count": voxel_count,
-            "percentage": round(percentage, 4)
+            "percentage": round(percentage, 4),
+            "percentage_of_tumor": round(percentage_of_tumor, 4),
+            "volume_cc": None if volume_cc is None else round(volume_cc, 4)
         }
     
     # Calculate tumor percentage (non-background)
     stats["tumor_percentage"] = round(
         (stats["tumor_voxels"] / stats["total_voxels"]) * 100, 4
     )
+    if voxel_volume_mm3 is not None:
+        stats["tumor_volume_cc"] = round((stats["tumor_voxels"] * voxel_volume_mm3) / 1000, 4)
+        stats["voxel_volume_mm3"] = round(voxel_volume_mm3, 6)
     
     return stats
 
@@ -311,7 +327,10 @@ async def run_segmentation_task(
         nib.save(mask_nii, str(mask_path))
         
         # Calculate statistics
-        stats = calculate_segmentation_stats(mask)
+        voxel_volume_mm3 = None
+        if affine is not None:
+            voxel_volume_mm3 = abs(float(np.linalg.det(np.array(affine)[:3, :3])))
+        stats = calculate_segmentation_stats(mask, voxel_volume_mm3)
         
         sessions[session_id]["message"] = "Segmentation complete!"
         sessions[session_id]["progress"] = 100

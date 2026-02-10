@@ -4,6 +4,7 @@ import {
     uploadDicom,
     runSegmentation,
     getSegmentationStatus,
+    getSegmentationResult,
     runAnalysis,
     getAnalysisResult,
     getOrthogonalSlices,
@@ -151,13 +152,14 @@ export function useSession() {
 
                         // Fetch slices and volume data after segmentation
                         try {
-                            const [slicesResponse, volumeResponse] = await Promise.all([
+                            const [slicesResponse, volumeResponse, resultResponse] = await Promise.all([
                                 getOrthogonalSlices(sid),
-                                getVolumeData(sid)
+                                getVolumeData(sid),
+                                getSegmentationResult(sid)
                             ]);
                             setSlices(slicesResponse.data);
                             setVolumeData(volumeResponse.data);
-                            setSegmentationStats(data.segmentation_stats || null);
+                            setSegmentationStats(resultResponse.data?.segmentation_stats || null);
                         } catch (err) {
                             console.error('Failed to fetch visualization data:', err);
                         }
@@ -313,15 +315,14 @@ export function useSession() {
             // Fetch visualization data if segmentation is complete
             if (data.has_segmentation) {
                 try {
-                    const [slicesResponse, volumeResponse] = await Promise.all([
+                    const [slicesResponse, volumeResponse, resultResponse] = await Promise.all([
                         getOrthogonalSlices(data.session_id),
-                        getVolumeData(data.session_id)
+                        getVolumeData(data.session_id),
+                        getSegmentationResult(data.session_id)
                     ]);
                     setSlices(slicesResponse.data);
                     setVolumeData(volumeResponse.data);
-                    if (slicesResponse.data.segmentation_stats) {
-                        setSegmentationStats(slicesResponse.data.segmentation_stats);
-                    }
+                    setSegmentationStats(resultResponse.data?.segmentation_stats || null);
                 } catch (err) {
                     console.error('Failed to fetch visualization data:', err);
                 }

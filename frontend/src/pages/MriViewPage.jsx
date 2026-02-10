@@ -67,6 +67,8 @@ export default function MriViewPage() {
   const necrotic = getClassByName('necrotic') || getClassByName('core');
   const edema = getClassByName('edema');
   const enhancing = getClassByName('enhancing');
+  const formatVolume = (value) => (typeof value === 'number' ? `${value.toFixed(1)} cc` : '--');
+  const getClassPercent = (cls) => Math.min(cls?.percentage_of_tumor ?? cls?.percentage ?? 0, 100);
 
   const axial = slices?.slices?.axial || null;
   const sagittal = slices?.slices?.sagittal || null;
@@ -191,9 +193,9 @@ export default function MriViewPage() {
                     <div className="size-3 rounded-full bg-red-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    <div className="bg-red-500 h-1 rounded-full" style={{ width: `${Math.min(necrotic?.percentage || 45, 100)}%` }}></div>
+                    <div className="bg-red-500 h-1 rounded-full" style={{ width: `${getClassPercent(necrotic)}%` }}></div>
                   </div>
-                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(necrotic?.percentage || 45.2).toFixed(1)} cc</span>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {formatVolume(necrotic?.volume_cc)}</span>
                 </div>
               </div>
 
@@ -212,9 +214,9 @@ export default function MriViewPage() {
                     <div className="size-3 rounded-full bg-emerald-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${Math.min(enhancing?.percentage || 18, 100)}%` }}></div>
+                    <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${getClassPercent(edema)}%` }}></div>
                   </div>
-                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(edema?.percentage || 128.5).toFixed(1)} cc</span>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {formatVolume(edema?.volume_cc)}</span>
                 </div>
               </div>
 
@@ -233,10 +235,9 @@ export default function MriViewPage() {
                     <div className="size-3 rounded-full bg-yellow-500 shadow-sm"></div>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-1 mt-2 overflow-hidden">
-                    
-                    <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${Math.min(edema?.percentage || 72, 100)}%` }}></div>
+                    <div className="bg-yellow-500 h-1 rounded-full" style={{ width: `${getClassPercent(enhancing)}%` }}></div>
                   </div>
-                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {(enhancing?.percentage || 18.4).toFixed(1)} cc</span>
+                  <span className="text-[10px] text-slate-500 mt-1 block font-mono">Vol: {formatVolume(enhancing?.volume_cc)}</span>
                 </div>
               </div>
             </div>
