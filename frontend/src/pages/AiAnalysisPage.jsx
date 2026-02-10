@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Brain,
@@ -14,6 +14,13 @@ import {
   Send
 } from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
+
+const titleCase = (value) => {
+  if (!value || typeof value !== 'string') return null;
+  return value
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (match) => match.toUpperCase());
+};
 
 function HeaderTabs({ active, canSaveProject, onSaveProject }) {
   const navigate = useNavigate();
@@ -73,21 +80,252 @@ function HeaderTabs({ active, canSaveProject, onSaveProject }) {
 
 export default function AiAnalysisPage() {
   const navigate = useNavigate();
-  const { sessionId, analysisResult, status, downloadProject } = useSessionContext();
+  const {
+    sessionId,
+    analysisResult,
+    status,
+    progress,
+    message,
+    error,
+    segmentationStats,
+    startAnalysis,
+    downloadProject
+  } = useSessionContext();
   useEffect(() => {
     if (!sessionId) navigate('/');
   }, [sessionId, navigate]);
 
   const [viewMode, setViewMode] = useState('patient');
   const canSaveProject = !!sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
+  const canAnalyze = ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
+  const hasAnalysis = analysisResult && !analysisResult.error;
 
-  const primaryFinding = analysisResult?.generated_report || '3.2cm Glioblastoma Multiforme detected in the left frontal lobe. The mass presents as hyperintense on T2-weighted images with a distinct necrotic core. Margins are clearly defined via NeSVoR reconstruction, suggesting amenability to resection.';
+  const confidenceLabel = titleCase(analysisResult?.confidence_and_uncertainty?.overall_confidence);
+  const generatedReport = analysisResult?.generated_report;
+  const radiologySummary = typeof generatedReport === 'string'
+    ? generatedReport
+    : generatedReport?.radiology_style_summary;
+  const laypersonSummary = analysisResult?.layperson_explanation?.summary;
+  const primaryFinding = viewMode === 'patient'
+    ? (laypersonSummary || radiologySummary || 'No patient-friendly summary provided.')
+    : (radiologySummary || laypersonSummary || 'No radiology summary provided.');
 
-  const observations = analysisResult?.secondary_observations || [
-    { title: 'Ventricles Normal', detail: 'Size and configuration are within normal limits.', type: 'ok' },
-    { title: 'No Hemorrhage', detail: 'No evidence of acute hemorrhage or infarction.', type: 'ok' },
-    { title: 'Peritumoral Edema', detail: 'Mild peritumoral edema noted (FLAIR hyperintensity). Suggest monitoring.', type: 'warn' },
-  ];
+  const nextSteps = analysisResult?.recommended_next_steps_for_the_tumor || [];
+  const uncertaintyReasons = analysisResult?.confidence_and_uncertainty?.uncertainty_reasons || [];
+
+  const tumorVolumeCc = segmentationStats?.tumor_volume_cc;
+  const tumorPercent = segmentationStats?.tumor_percentage;
+  const tumorVolumeValue = tumorVolumeCc != null
+    ? tumorVolumeCc.toFixed(1)
+    : tumorPercent != null
+      ? tumorPercent.toFixed(1)
+      : null;
+  const tumorVolumeUnit = tumorVolumeCc != null ? 'cc' : tumorPercent != null ? '% of brain' : '';
+
+  const tumorLocation = analysisResult?.visual_summary?.tumor_location;
+  const locationLabel = useMemo(() => {
+    if (!tumorLocation) return null;
+    const parts = [];
+    if (tumorLocation.hemisphere && tumorLocation.hemisphere !== 'unclear') {
+      parts.push(titleCase(tumorLocation.hemisphere));
+    }
+    if (Array.isArray(tumorLocation.lobe) && tumorLocation.lobe.length > 0) {
+      parts.push(tumorLocation.lobe.map(titleCase).join(', '));
+    } else if (typeof tumorLocation.lobe === 'string') {
+      parts.push(titleCase(tumorLocation.lobe));
+    }
+    return parts.length ? parts.join(' ') : null;
+  }, [tumorLocation]);
+
+  const locationDepth = tumorLocation?.depth && tumorLocation.depth !== 'unclear'
+    ? titleCase(tumorLocation.depth)
+    : null;
+
+  const midlineEffect = analysisResult?.anatomical_context?.midline_effect;
+  const midlineLabel = titleCase(midlineEffect);
+  const midlineClass = midlineEffect === 'noticeable'
+    ? 'text-red-600'
+    : midlineEffect === 'mild'
+      ? 'text-amber-600'
+      : 'text-slate-900';
+
+  const topInsight = useMemo(() => {
+    if (nextSteps.length > 0) {
+      return {
+        icon: Send,
+        label: 'Recommended next step',
+        value: nextSteps[0],
+        tone: 'text-emerald-600'
+      };
+    }
+    if (uncertaintyReasons.length > 0) {
+      return {
+        icon: AlertTriangle,
+        label: 'Model uncertainty',
+        value: uncertaintyReasons.join(', '),
+        tone: 'text-amber-600'
+      };
+    }
+    if (confidenceLabel) {
+      return {
+        icon: TrendingUp,
+        label: 'Model confidence',
+        value: confidenceLabel,
+        tone: 'text-emerald-600'
+      };
+    }
+    return null;
+  }, [confidenceLabel, nextSteps, uncertaintyReasons]);
+
+  const observations = useMemo(() => {
+    if (!hasAnalysis) return [];
+    const items = [];
+    const visualSummary = analysisResult?.visual_summary;
+    const anatomicalContext = analysisResult?.anatomical_context;
+    const generatedReport = analysisResult?.generated_report;
+    const confidenceInfo = analysisResult?.confidence_and_uncertainty;
+
+    if (visualSummary?.shape_and_boundaries?.shape) {
+      const shape = visualSummary.shape_and_boundaries.shape;
+      items.push({
+        title: 'Shape',
+        detail: titleCase(shape),
+        type: shape === 'irregular' ? 'warn' : 'ok'
+      });
+    }
+
+    if (visualSummary?.internal_appearance) {
+      const internal = visualSummary.internal_appearance;
+      const detailParts = [];
+      if (internal.heterogeneity) {
+        detailParts.push(`Heterogeneity: ${titleCase(internal.heterogeneity)}`);
+      }
+      if (typeof internal.necrotic_or_cystic_appearance === 'boolean') {
+        detailParts.push(`Necrotic/cystic appearance: ${internal.necrotic_or_cystic_appearance ? 'Present' : 'Not evident'}`);
+      }
+      if (detailParts.length > 0) {
+        items.push({
+          title: 'Internal Appearance',
+          detail: detailParts.join('. '),
+          type: internal.necrotic_or_cystic_appearance ? 'warn' : 'ok'
+        });
+      }
+    }
+
+    if (anatomicalContext?.proximity_to_ventricles) {
+      items.push({
+        title: 'Ventricles Proximity',
+        detail: titleCase(anatomicalContext.proximity_to_ventricles),
+        type: anatomicalContext.proximity_to_ventricles === 'near' ? 'warn' : 'ok'
+      });
+    }
+
+    if (typeof anatomicalContext?.cortical_involvement === 'boolean') {
+      items.push({
+        title: 'Cortical Involvement',
+        detail: anatomicalContext.cortical_involvement ? 'Present' : 'Not evident',
+        type: anatomicalContext.cortical_involvement ? 'warn' : 'ok'
+      });
+    }
+
+    if (anatomicalContext?.midline_effect) {
+      items.push({
+        title: 'Midline Effect',
+        detail: `${titleCase(anatomicalContext.midline_effect)}${anatomicalContext.mass_effect_description ? ` — ${anatomicalContext.mass_effect_description}` : ''}`,
+        type: ['mild', 'noticeable'].includes(anatomicalContext.midline_effect) ? 'warn' : 'ok'
+      });
+    } else if (anatomicalContext?.mass_effect_description) {
+      items.push({
+        title: 'Mass Effect',
+        detail: anatomicalContext.mass_effect_description,
+        type: 'ok'
+      });
+    }
+
+    if (Array.isArray(generatedReport?.bullet_findings)) {
+      generatedReport.bullet_findings.forEach((finding, index) => {
+        if (!finding) return;
+        items.push({
+          title: `Finding ${index + 1}`,
+          detail: finding,
+          type: 'ok'
+        });
+      });
+    }
+
+    if (Array.isArray(confidenceInfo?.uncertainty_reasons)) {
+      confidenceInfo.uncertainty_reasons.forEach((reason) => {
+        if (!reason) return;
+        items.push({
+          title: 'Uncertainty',
+          detail: reason,
+          type: 'warn'
+        });
+      });
+    }
+
+    return items;
+  }, [analysisResult, hasAnalysis]);
+
+  if (!hasAnalysis) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+        <HeaderTabs
+          active="analysis"
+          canSaveProject={canSaveProject}
+          onSaveProject={downloadProject}
+        />
+        <main className="flex-1 overflow-hidden relative">
+          <div className="w-full flex flex-col bg-slate-50">
+            <div className="flex-1 overflow-y-auto p-6 lg:p-10 pb-32">
+              <div className="max-w-4xl mx-auto w-full">
+                <div className="bg-white rounded-2xl border border-slate-200 p-10 shadow-sm text-center space-y-4">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 text-primary flex items-center justify-center">
+                    <MessageSquare size={24} />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-900">Run AI Analysis</h2>
+                  <p className="text-slate-600 max-w-xl mx-auto">
+                    Segmentation must be complete before generating the AI report. Start the analysis when you are ready.
+                  </p>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      className="bg-primary hover:bg-blue-600 text-white rounded-lg px-6 py-3 text-sm font-bold shadow-lg shadow-blue-500/20 transition-colors disabled:opacity-60"
+                      onClick={startAnalysis}
+                      disabled={!canAnalyze || status === 'analyzing'}
+                    >
+                      {status === 'analyzing' ? 'Analyzing...' : 'Run AI Analysis'}
+                    </button>
+                    <button
+                      className="text-slate-500 underline underline-offset-4 text-sm"
+                      onClick={() => navigate('/dashboard/mri')}
+                    >
+                      Go back to MRI View
+                    </button>
+                  </div>
+                  {status === 'analyzing' && (
+                    <div className="w-full max-w-xl mx-auto space-y-2">
+                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full bg-primary transition-all duration-300"
+                          style={{ width: `${progress || 5}%` }}
+                        />
+                      </div>
+                      <p className="text-sm text-slate-500">{message || 'Analyzing scan...'}</p>
+                    </div>
+                  )}
+                  {(analysisResult?.error || error) && (
+                    <p className="text-sm text-red-500">
+                      {analysisResult?.error ? `Analysis error: ${analysisResult.error}` : `Error: ${error}`}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -103,8 +341,12 @@ export default function AiAnalysisPage() {
               <div className="flex flex-col md:flex-row justify-between items-start mb-8 gap-6">
                 <div>
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="bg-red-50 text-red-600 text-xs font-bold px-2 py-0.5 rounded border border-red-200 uppercase tracking-wider">High Priority</span>
-                    <span className="text-slate-500 text-xs font-mono">AI Confidence: 98.4%</span>
+                    <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-2 py-0.5 rounded border border-emerald-200 uppercase tracking-wider">
+                      Analysis Complete
+                    </span>
+                    <span className="text-slate-500 text-xs font-mono">
+                      AI Confidence: {confidenceLabel || 'Unavailable'}
+                    </span>
                   </div>
                   <h1 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-2">Diagnostic Assessment</h1>
                   <p className="text-slate-500 text-base">Automated analysis based on NeSVoR reconstruction</p>
@@ -137,12 +379,28 @@ export default function AiAnalysisPage() {
                   <div className="flex-1 space-y-3">
                     <h3 className="text-lg font-bold text-slate-900">Primary Finding</h3>
                     <p className="text-slate-700 text-lg leading-relaxed">{primaryFinding}</p>
-                    <div className="flex items-center gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200 w-fit">
-                      <TrendingUp size={16} className="text-emerald-600" />
-                      <p className="text-slate-600 text-sm leading-relaxed">
-                        Comparative analysis (vs Jan 2023): <span className="text-emerald-600 font-bold">+2% growth rate</span> (stable). No midline shift.
-                      </p>
-                    </div>
+                    {topInsight && (() => {
+                      const InsightIcon = topInsight.icon;
+                      return (
+                        <div className="flex items-center gap-2 p-3 bg-slate-50 rounded-lg border border-slate-200 w-fit">
+                          <InsightIcon size={16} className={topInsight.tone} />
+                          <p className="text-slate-600 text-sm leading-relaxed">
+                            {topInsight.label}:{' '}
+                            <span className={`${topInsight.tone} font-bold`}>{topInsight.value}</span>
+                          </p>
+                        </div>
+                      );
+                    })()}
+                    {nextSteps.length > 1 && (
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-slate-700">Additional recommended steps</p>
+                        <ul className="list-disc list-inside text-sm text-slate-600 space-y-1">
+                          {nextSteps.slice(1).map((step, idx) => (
+                            <li key={`${step}-${idx}`}>{step}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -154,29 +412,32 @@ export default function AiAnalysisPage() {
                     <Box size={18} className="text-slate-400" />
                   </div>
                   <div className="flex items-end gap-2">
-                    <span className="text-4xl font-bold text-slate-900">14.2</span>
-                    <span className="text-base text-slate-500 mb-1 font-medium">cc</span>
+                    <span className="text-4xl font-bold text-slate-900">{tumorVolumeValue ?? '—'}</span>
+                    <span className="text-base text-slate-500 mb-1 font-medium">{tumorVolumeUnit}</span>
                   </div>
                 </div>
                 <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between h-32 shadow-sm">
                   <div className="flex justify-between items-start">
-                    <p className="text-slate-500 text-xs font-medium uppercase tracking-wider">Growth Rate</p>
+                    <p className="text-slate-500 text-xs font-medium uppercase tracking-wider">Midline Effect</p>
                     <TrendingUp size={18} className="text-slate-400" />
                   </div>
                   <div className="flex items-end gap-2">
-                    <span className="text-4xl font-bold text-emerald-600">+2%</span>
-                    <span className="text-base text-slate-500 mb-1 font-medium">/ 6mo</span>
+                    <span className={`text-4xl font-bold ${midlineClass}`}>{midlineLabel || '—'}</span>
                   </div>
                 </div>
                 <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between h-32 shadow-sm">
                   <div className="flex justify-between items-center mb-1">
-                    <p className="text-slate-500 text-xs font-medium uppercase tracking-wider">WHO Classification</p>
-                    <span className="text-xs bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded font-bold">Aggressive</span>
+                    <p className="text-slate-500 text-xs font-medium uppercase tracking-wider">Tumor Location</p>
+                    {locationDepth && (
+                      <span className="text-xs bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded font-bold">
+                        {locationDepth}
+                      </span>
+                    )}
                   </div>
                   <div>
-                    <span className="text-2xl font-bold text-slate-900 block mb-2">Grade IV</span>
+                    <span className="text-2xl font-bold text-slate-900 block mb-2">{locationLabel || 'Unavailable'}</span>
                     <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                      <div className="bg-gradient-to-r from-orange-500 to-red-600 w-[85%] h-full rounded-full" />
+                      <div className="bg-gradient-to-r from-blue-400 to-indigo-500 w-[75%] h-full rounded-full" />
                     </div>
                   </div>
                 </div>
@@ -187,26 +448,30 @@ export default function AiAnalysisPage() {
                   <span className="material-symbols-outlined text-slate-400">fact_check</span>
                   Secondary Observations
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                  {observations.map((obs, idx) => (
-                    <div
-                      key={idx}
-                      className={`flex gap-3 items-start p-3 rounded-lg transition-colors border ${obs.type === 'warn'
-                        ? 'bg-amber-50 border-amber-200 hover:bg-amber-100/50'
-                        : 'bg-white border-slate-100 hover:bg-slate-50'}`}
-                    >
-                      {obs.type === 'warn' ? (
-                        <AlertTriangle size={18} className="text-amber-500 mt-0.5" />
-                      ) : (
-                        <CheckCircle2 size={18} className="text-emerald-500 mt-0.5" />
-                      )}
-                      <div>
-                        <p className={`text-sm font-medium ${obs.type === 'warn' ? 'text-amber-900' : 'text-slate-900'}`}>{obs.title}</p>
-                        <p className={`text-xs ${obs.type === 'warn' ? 'text-amber-800/80' : 'text-slate-500'}`}>{obs.detail}</p>
+                {observations.length === 0 ? (
+                  <p className="text-sm text-slate-500">No secondary observations were provided in the AI output.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                    {observations.map((obs, idx) => (
+                      <div
+                        key={`${obs.title}-${idx}`}
+                        className={`flex gap-3 items-start p-3 rounded-lg transition-colors border ${obs.type === 'warn'
+                          ? 'bg-amber-50 border-amber-200 hover:bg-amber-100/50'
+                          : 'bg-white border-slate-100 hover:bg-slate-50'}`}
+                      >
+                        {obs.type === 'warn' ? (
+                          <AlertTriangle size={18} className="text-amber-500 mt-0.5" />
+                        ) : (
+                          <CheckCircle2 size={18} className="text-emerald-500 mt-0.5" />
+                        )}
+                        <div>
+                          <p className={`text-sm font-medium ${obs.type === 'warn' ? 'text-amber-900' : 'text-slate-900'}`}>{obs.title}</p>
+                          <p className={`text-xs ${obs.type === 'warn' ? 'text-amber-800/80' : 'text-slate-500'}`}>{obs.detail}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
