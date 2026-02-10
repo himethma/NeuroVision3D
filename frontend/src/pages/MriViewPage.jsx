@@ -14,6 +14,7 @@ export default function MriViewPage() {
     reconstructionUsed,
     refreshSlices,
     startAnalysis,
+    downloadProject,
   } = useSessionContext();
   const viewerRef = useRef(null);
 
@@ -46,6 +47,7 @@ export default function MriViewPage() {
     loading: false,
     error: null,
   });
+  const canSaveProject = !!sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
 
   const handleSliceChange = (plane, value) => {
     const currentIndices = {
@@ -130,7 +132,12 @@ export default function MriViewPage() {
           </button>
         </div>
         <div className="flex items-center gap-4">
-          <button className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm">
+          <button
+            className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-300 disabled:hover:text-slate-700"
+            onClick={downloadProject}
+            disabled={!canSaveProject}
+            title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
+          >
             <span className="material-symbols-outlined text-[18px]">save</span>
             <span>Save Project</span>
           </button>

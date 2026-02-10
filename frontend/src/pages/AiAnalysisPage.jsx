@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
 
-function HeaderTabs({ active }) {
+function HeaderTabs({ active, canSaveProject, onSaveProject }) {
   const navigate = useNavigate();
   return (
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
@@ -53,7 +53,12 @@ function HeaderTabs({ active }) {
       </div>
 
       <div className="flex items-center gap-3">
-        <button className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm">
+        <button
+          className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+          onClick={onSaveProject}
+          disabled={!canSaveProject}
+          title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
+        >
           <Save size={16} className="mr-2" />
           Save Project
         </button>
@@ -68,12 +73,13 @@ function HeaderTabs({ active }) {
 
 export default function AiAnalysisPage() {
   const navigate = useNavigate();
-  const { sessionId, analysisResult } = useSessionContext();
+  const { sessionId, analysisResult, status, downloadProject } = useSessionContext();
   useEffect(() => {
     if (!sessionId) navigate('/');
   }, [sessionId, navigate]);
 
   const [viewMode, setViewMode] = useState('patient');
+  const canSaveProject = !!sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
 
   const primaryFinding = analysisResult?.generated_report || '3.2cm Glioblastoma Multiforme detected in the left frontal lobe. The mass presents as hyperintense on T2-weighted images with a distinct necrotic core. Margins are clearly defined via NeSVoR reconstruction, suggesting amenability to resection.';
 
@@ -85,7 +91,11 @@ export default function AiAnalysisPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <HeaderTabs active="analysis" />
+      <HeaderTabs
+        active="analysis"
+        canSaveProject={canSaveProject}
+        onSaveProject={downloadProject}
+      />
       <main className="flex-1 overflow-hidden relative">
         <div className="w-full flex flex-col bg-slate-50">
           <div className="flex-1 overflow-y-auto p-6 lg:p-10 pb-32">
