@@ -264,7 +264,7 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
                 name = key.replace('original_ngtdm_', '')
                 ngtdm_map[name] = v
 
-        # Generate GLCM visual map (co-occurrence matrix)
+        # Generate GLCM visual map (co-occurrence matrix) - tumor region only
         glcm_visual = ""
         try:
             from skimage.feature import graycomatrix
@@ -272,15 +272,32 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
             msk_slice = mask_bool[:, :, z]
             masked_vals = img_slice[msk_slice]
             if masked_vals.size > 0:
-                # Quantize to 16 levels
                 vmin, vmax = masked_vals.min(), masked_vals.max()
                 if vmax > vmin:
-                    quantized = np.zeros_like(img_slice, dtype=np.uint8)
-                    quantized[msk_slice] = np.clip(
-                        ((img_slice[msk_slice] - vmin) / (vmax - vmin) * 15).astype(np.uint8), 0, 15
+                    # Crop to tumor bounding box
+                    rows = np.any(msk_slice, axis=1)
+                    cols = np.any(msk_slice, axis=0)
+                    r0, r1 = np.where(rows)[0][[0, -1]]
+                    c0, c1 = np.where(cols)[0][[0, -1]]
+                    crop_img = img_slice[r0:r1+1, c0:c1+1]
+                    crop_msk = msk_slice[r0:r1+1, c0:c1+1]
+
+                    # Quantize tumor to levels 1-16, background=0
+                    n_levels = 16
+                    quantized = np.zeros_like(crop_img, dtype=np.uint8)
+                    quantized[crop_msk] = np.clip(
+                        ((crop_img[crop_msk] - vmin) / (vmax - vmin) * (n_levels - 1)).astype(np.uint8) + 1,
+                        1, n_levels
                     )
-                    glcm_matrix = graycomatrix(quantized, distances=[1], angles=[0], levels=16, symmetric=True, normed=True)
-                    glcm_visual = _matrix_to_heatmap_base64(glcm_matrix[:, :, 0, 0], "GLCM")
+
+                    # Compute GLCM with n_levels+1 (0 = background), then strip row/col 0
+                    glcm_full = graycomatrix(quantized, distances=[1], angles=[0],
+                                             levels=n_levels + 1, symmetric=True, normed=False)
+                    glcm_tumor = glcm_full[1:, 1:, 0, 0].astype(np.float64)
+                    total = glcm_tumor.sum()
+                    if total > 0:
+                        glcm_tumor /= total
+                    glcm_visual = _matrix_to_heatmap_base64(glcm_tumor, "GLCM")
         except Exception:
             pass
 
