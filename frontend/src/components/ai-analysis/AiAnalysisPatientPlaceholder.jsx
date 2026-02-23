@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 
 const modeButtonClass = (isActive) =>
@@ -8,52 +8,65 @@ const modeButtonClass = (isActive) =>
       : 'text-slate-500 hover:text-slate-900 border border-transparent'
   }`;
 
-const quickStats = [
-  {
-    label: 'Volume',
-    icon: 'square',
-    iconClass: 'my-2 p-2 bg-blue-50 text-blue-600 rounded-full',
-    value: '14,203',
-    unit: 'mm³',
-  },
-  {
-    label: 'Max Diameter',
-    icon: 'straighten',
-    iconClass: 'my-2 p-2 bg-indigo-50 text-indigo-600 rounded-full',
-    value: '32.4',
-    unit: 'mm',
-  },
-  {
-    label: 'Internal Structure',
-    icon: 'texture',
-    iconClass: 'my-2 p-2 bg-purple-50 text-purple-600 rounded-full',
-    value: 'Mixed',
-    unit: 'Heterogeneous',
-  },
-  {
-    label: 'Tumor Type',
-    icon: 'category',
-    iconClass: 'my-2 p-2 bg-amber-50 text-amber-600 rounded-full',
-    value: 'Glioma',
-    unit: 'Likely Classification',
-  },
-  {
-    label: 'Predicted Grade',
-    icon: 'warning',
-    iconClass: 'my-2 p-2 bg-rose-50 text-rose-600 rounded-full',
-    value: 'Grade IV',
-    valueClass: 'text-xl font-bold text-rose-600',
-    unit: 'High Risk',
-  },
-  {
-    label: 'AI Confidence',
-    icon: 'verified',
-    iconClass: 'my-2 p-2 bg-emerald-50 text-emerald-600 rounded-full',
-    value: '98.4%',
-    valueClass: 'text-xl font-bold text-emerald-600',
-    unit: 'Accuracy',
-  },
-];
+function fmtComma(v) {
+  if (v == null) return '—';
+  return Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+function fmtDec(v, d = 1) {
+  if (v == null) return '—';
+  return Number(v).toFixed(d);
+}
+
+function buildQuickStats(bc) {
+  const morph = bc?.morphology;
+  const het = bc?.heterogeneity;
+  return [
+    {
+      label: 'Volume',
+      icon: 'square',
+      iconClass: 'my-2 p-2 bg-blue-50 text-blue-600 rounded-full',
+      value: morph ? fmtComma(morph.volume_mm3) : '—',
+      unit: 'mm³',
+    },
+    {
+      label: 'Max Diameter',
+      icon: 'straighten',
+      iconClass: 'my-2 p-2 bg-indigo-50 text-indigo-600 rounded-full',
+      value: morph ? fmtDec(morph.max_diameter_mm, 1) : '—',
+      unit: 'mm',
+    },
+    {
+      label: 'Internal Structure',
+      icon: 'texture',
+      iconClass: 'my-2 p-2 bg-purple-50 text-purple-600 rounded-full',
+      value: het?.label === 'heterogeneous' ? 'Mixed' : het?.label === 'homogeneous' ? 'Uniform' : '—',
+      unit: het?.label ? het.label.charAt(0).toUpperCase() + het.label.slice(1) : '—',
+    },
+    {
+      label: 'Tumor Type',
+      icon: 'category',
+      iconClass: 'my-2 p-2 bg-amber-50 text-amber-600 rounded-full',
+      value: 'Glioma',
+      unit: 'Likely Classification',
+    },
+    {
+      label: 'Predicted Grade',
+      icon: 'warning',
+      iconClass: 'my-2 p-2 bg-rose-50 text-rose-600 rounded-full',
+      value: 'Grade IV',
+      valueClass: 'text-xl font-bold text-rose-600',
+      unit: 'High Risk',
+    },
+    {
+      label: 'AI Confidence',
+      icon: 'verified',
+      iconClass: 'my-2 p-2 bg-emerald-50 text-emerald-600 rounded-full',
+      value: '98.4%',
+      valueClass: 'text-xl font-bold text-emerald-600',
+      unit: 'Accuracy',
+    },
+  ];
+}
 
 const nextSteps = [
   'Schedule Neurosurgical Consultation',
@@ -69,7 +82,10 @@ const doctorQuestions = [
   'What are the potential side effects of the recommended surgery?',
 ];
 
-export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) {
+export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, analysisResult }) {
+  const bc = analysisResult?.backend_computations;
+  const quickStats = useMemo(() => buildQuickStats(bc), [bc]);
+
   const [copilotInsetPx, setCopilotInsetPx] = useState(176);
   const handleChatboxHeightChange = useCallback((height) => {
     const nextInset = Math.max(160, height + 8);
@@ -159,7 +175,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) 
                     <p className="text-slate-800 leading-relaxed mt-4 font-normal">
                       Think of the brain like a house with different rooms for different functions. The scan shows a
                       "localized growth" in the front-left room, which helps control movement and speech. This growth
-                      is roughly the size of a <strong>walnut (3.2 cm)</strong>.
+                      is roughly the size of a <strong>{bc?.morphology ? `walnut (${fmtDec(bc.morphology.max_diameter_mm / 10, 1)} cm)` : 'walnut'}</strong>.
                     </p>
                     <div className="bg-slate-50 border border-slate-100 rounded-xl p-5 mt-6">
                       <h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">
@@ -213,7 +229,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) 
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Surface Area Involvement</p>
-                        <p className="text-sm font-bold text-slate-800">3,842 mm²</p>
+                        <p className="text-sm font-bold text-slate-800">{bc?.morphology ? fmtComma(bc.morphology.surface_area_mm2) + ' mm²' : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">grid_on</span>
                     </div>

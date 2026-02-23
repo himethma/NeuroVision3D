@@ -157,7 +157,7 @@ export default function AiAnalysisPage() {
         ) : (
           <div className="w-full flex flex-col bg-slate-50 relative z-20 h-full ai-analysis-placeholder">
             {viewMode === 'patient' ? (
-              <AiAnalysisPatientPlaceholder viewMode={viewMode} setViewMode={setViewMode} />
+              <AiAnalysisPatientPlaceholder viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
             ) : (
               <AiAnalysisRadiologistPlaceholder viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
             )}
