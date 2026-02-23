@@ -494,29 +494,28 @@ async def get_orthogonal_slices(
 
 @app.post("/api/analyze/{session_id}")
 async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
-    """Run LLM analysis on segmented tumor"""
-    from services.llm_analyzer import run_llm_analysis_task
-    
+    """Run backend radiomics analysis on segmented tumor"""
+    from services.radiomics_analyzer import run_radiomics_analysis
+
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
-    
+
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in ["segmentation_complete", "analysis_complete", "complete"]:
         raise HTTPException(status_code=400, detail="Segmentation must be complete before analysis")
-    
+
     sessions[session_id]["status"] = "analyzing"
-    sessions[session_id]["message"] = "Running LLM analysis..."
-    
-    # Run analysis in background
+    sessions[session_id]["message"] = "Running radiomics analysis..."
+
+    # Run radiomics analysis in background
     background_tasks.add_task(
-        run_llm_analysis_task,
+        run_radiomics_analysis,
         session_id,
         sessions,
         RESULTS_DIR,
-        config
     )
-    
-    return {"session_id": session_id, "status": "analyzing", "message": "Analysis started"}
+
+    return {"session_id": session_id, "status": "analyzing", "message": "Radiomics analysis started"}
 
 
 @app.get("/api/analyze/{session_id}/result")

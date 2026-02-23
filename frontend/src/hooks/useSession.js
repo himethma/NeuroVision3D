@@ -192,7 +192,7 @@ export function useSession() {
         try {
             setStatus('analyzing');
             setProgress(75);
-            setMessage('Starting LLM analysis...');
+            setMessage('Starting radiomics analysis...');
 
             await runAnalysis(sid);
 

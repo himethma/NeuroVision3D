@@ -5,7 +5,10 @@ import {
   Eye,
   MessageSquare,
   Save,
-  Download
+  Download,
+  Play,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatientPlaceholder from '../components/ai-analysis/AiAnalysisPatientPlaceholder';
@@ -73,6 +76,10 @@ export default function AiAnalysisPage() {
   const {
     sessionId,
     status,
+    analysisResult,
+    startAnalysis,
+    error,
+    message,
     downloadProject
   } = useSessionContext();
 
@@ -82,6 +89,9 @@ export default function AiAnalysisPage() {
 
   const [viewMode, setViewMode] = useState('patient');
   const canSaveProject = !!sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
+  const hasValidResult = analysisResult?.schema_version === 'backend_radiomics_v1';
+  const isAnalyzing = status === 'analyzing';
+  const canRunAnalysis = ['segmentation_complete', 'analysis_complete', 'complete'].includes(status) && !isAnalyzing;
 
   return (
     <div className="h-screen bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
@@ -91,13 +101,68 @@ export default function AiAnalysisPage() {
         onSaveProject={downloadProject}
       />
       <main className="flex-1 overflow-hidden relative">
-        <div className="w-full flex flex-col bg-slate-50 relative z-20 h-full ai-analysis-placeholder">
-          {viewMode === 'patient' ? (
-            <AiAnalysisPatientPlaceholder viewMode={viewMode} setViewMode={setViewMode} />
-          ) : (
-            <AiAnalysisRadiologistPlaceholder viewMode={viewMode} setViewMode={setViewMode} />
-          )}
-        </div>
+        {!hasValidResult ? (
+          <div className="w-full h-full flex items-center justify-center bg-slate-50">
+            <div className="flex flex-col items-center gap-6 max-w-md text-center px-6">
+              <div className="w-20 h-20 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
+                <Brain className="w-10 h-10 text-primary" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 mb-2">AI Radiomics Analysis</h2>
+                <p className="text-slate-500 text-sm leading-relaxed">
+                  Run the backend radiomics engine to compute morphology, intensity statistics,
+                  texture features, and more from your segmentation results.
+                </p>
+              </div>
+
+              {error && (
+                <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-4 py-3 w-full">
+                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                  <span className="text-red-700 text-sm">{error}</span>
+                </div>
+              )}
+
+              {isAnalyzing && (
+                <div className="flex flex-col items-center gap-3 w-full">
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                    <span className="text-slate-600 text-sm font-medium">{message || 'Running analysis...'}</span>
+                  </div>
+                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                    <div className="bg-primary h-full rounded-full transition-all duration-300 animate-pulse" style={{ width: '60%' }} />
+                  </div>
+                </div>
+              )}
+
+              <button
+                className="flex items-center justify-center gap-2 rounded-xl h-12 px-8 bg-primary hover:bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold transition-colors shadow-lg shadow-blue-500/20"
+                onClick={startAnalysis}
+                disabled={!canRunAnalysis}
+              >
+                {isAnalyzing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-4 h-4" />
+                )}
+                {isAnalyzing ? 'Analysis Running...' : 'Run AI Analysis'}
+              </button>
+
+              {!canRunAnalysis && !isAnalyzing && (
+                <p className="text-slate-400 text-xs">
+                  Segmentation must be complete before running analysis.
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="w-full flex flex-col bg-slate-50 relative z-20 h-full ai-analysis-placeholder">
+            {viewMode === 'patient' ? (
+              <AiAnalysisPatientPlaceholder viewMode={viewMode} setViewMode={setViewMode} />
+            ) : (
+              <AiAnalysisRadiologistPlaceholder viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
+            )}
+          </div>
+        )}
       </main>
     </div>
   );

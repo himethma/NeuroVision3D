@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 
 const modeButtonClass = (isActive) =>
@@ -8,172 +8,190 @@ const modeButtonClass = (isActive) =>
       : 'text-slate-500 hover:text-slate-900 border border-transparent'
   }`;
 
-const textureTabs = ['glcm', 'glrlm', 'glszm', 'ngtdm'];
+const textureFamilies = ['glcm', 'glrlm', 'glszm', 'ngtdm'];
 
 const textureTabClass = (active) =>
   `px-2 py-1 text-[10px] font-bold transition-colors border-b-2 ${
     active ? 'border-primary text-primary' : 'text-slate-500 hover:text-primary border-transparent'
   }`;
 
-const glcmHeatmapCells = [
-  'bg-indigo-100',
-  'bg-indigo-200',
-  'bg-indigo-300',
-  'bg-indigo-400',
-  'bg-indigo-500',
-  'bg-indigo-200',
-  'bg-indigo-300',
-  'bg-indigo-400',
-  'bg-indigo-500',
-  'bg-indigo-600',
-  'bg-indigo-300',
-  'bg-indigo-400',
-  'bg-indigo-500',
-  'bg-indigo-600',
-  'bg-indigo-700',
-  'bg-indigo-400',
-  'bg-indigo-500',
-  'bg-indigo-600',
-  'bg-indigo-700',
-  'bg-indigo-800',
-  'bg-indigo-500',
-  'bg-indigo-600',
-  'bg-indigo-700',
-  'bg-indigo-800',
-  'bg-indigo-900',
-];
+const seqTabClass = (active) =>
+  `px-2 py-0.5 text-xs font-medium rounded transition-colors ${
+    active ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'
+  }`;
 
-const histogramBars = [
-  'h-[5%] bg-blue-100',
-  'h-[15%] bg-blue-200',
-  'h-[35%] bg-blue-300',
-  'h-[65%] bg-blue-400',
-  'h-[85%] bg-blue-500',
-  'h-[95%] bg-blue-600',
-  'h-[70%] bg-blue-500',
-  'h-[45%] bg-blue-400',
-  'h-[25%] bg-blue-300',
-  'h-[10%] bg-blue-200',
-  'h-[5%] bg-blue-100',
-];
+const SEQ_LABELS = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
 
-const morphologyRows = [
-  ['Volume', '14,203', 'mm³'],
-  ['Surface Area', '3,842', 'mm²'],
-  ['Max Diameter', '32.4', 'mm'],
-  ['Sphericity', '0.68', 'index'],
-  ['Compactness', '0.42', 'index'],
-  ['Irregularity', '0.76', 'index'],
-];
-
+// LLM phase placeholders (kept static for now)
 const diagnosticFindings = [
-  {
-    strong: 'Aggressive Growth:',
-    detail: 'Rapid interval progression compared to prior imaging.',
-  },
-  {
-    strong: 'High Cellularity:',
-    detail: 'Restricted diffusion confirmed on DWI/ADC maps.',
-  },
-  {
-    strong: 'Vascularity:',
-    detail: 'Elevated rCBV indicating neo-angiogenesis.',
-  },
+  { strong: 'Aggressive Growth:', detail: 'Rapid interval progression compared to prior imaging.' },
+  { strong: 'High Cellularity:', detail: 'Restricted diffusion confirmed on DWI/ADC maps.' },
+  { strong: 'Vascularity:', detail: 'Elevated rCBV indicating neo-angiogenesis.' },
 ];
-
 const recommendedSteps = [
   'Neurosurgical consultation',
   'Functional MRI for motor strip mapping',
   'Oncology referral (Temozolomide protocol)',
 ];
 
-function TexturePanel({ textureTab }) {
-  if (textureTab === 'glcm') {
+// ── Formatters ──────────────────────────────────────────
+function fmtComma(v) {
+  if (v == null) return '—';
+  return Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+function fmtDec(v, d = 2) {
+  if (v == null) return '—';
+  return Number(v).toFixed(d);
+}
+
+// ── Morphology rows from real data ──────────────────────
+function buildMorphologyRows(m) {
+  if (!m) return [];
+  return [
+    ['Volume', fmtComma(m.volume_mm3), 'mm\u00B3'],
+    ['Surface Area', fmtComma(m.surface_area_mm2), 'mm\u00B2'],
+    ['Max Diameter', fmtDec(m.max_diameter_mm, 1), 'mm'],
+    ['Sphericity', fmtDec(m.sphericity, 2), 'index'],
+    ['Compactness', fmtDec(m.compactness, 4), 'index'],
+    ['Irregularity', fmtDec(m.irregularity, 2), 'index'],
+  ];
+}
+
+// ── Histogram bar heights from normalized counts ────────
+function buildHistogramBars(normalized) {
+  if (!normalized || normalized.length === 0) return [];
+  const max = Math.max(...normalized);
+  if (max === 0) return normalized.map(() => 1);
+  return normalized.map((v) => Math.max(1, Math.round((v / max) * 95)));
+}
+
+function barColorClass(pct) {
+  if (pct >= 80) return 'bg-blue-600';
+  if (pct >= 60) return 'bg-blue-500';
+  if (pct >= 40) return 'bg-blue-400';
+  if (pct >= 20) return 'bg-blue-300';
+  return 'bg-blue-200';
+}
+
+// ── Texture Panel ───────────────────────────────────────
+function TexturePanel({ textureTab, textureData }) {
+  if (!textureData) {
     return (
-      <div className="flex flex-col h-full">
-        <div className="heatmap-grid w-full aspect-square max-h-[200px] mx-auto mb-2">
-          {glcmHeatmapCells.map((cellClass, index) => (
-            <div className={`heatmap-cell ${cellClass}`} key={`${cellClass}-${index}`} />
-          ))}
-        </div>
-        <div className="mt-auto text-center border-t border-slate-100 pt-2">
-          <span className="block text-[10px] text-slate-500">
-            Contrast: <span className="font-bold text-slate-700">High</span> | Homogeneity:{' '}
-            <span className="font-bold text-slate-700">Low</span>
-          </span>
-          <span className="block text-[9px] text-slate-400 mt-1">Gray Level Co-occurrence Matrix</span>
-        </div>
+      <div className="flex items-center justify-center h-full text-xs text-slate-400">
+        No texture data available
       </div>
     );
   }
 
-  if (textureTab === 'glrlm') {
+  const family = textureData[textureTab];
+  if (!family || family.error) {
     return (
-      <div className="flex flex-col h-full">
-        <div className="w-full aspect-square max-h-[200px] mx-auto bg-slate-50 border border-slate-100 flex items-center justify-center mb-2">
-          <span className="text-xs text-slate-400">GLRLM Visual Map</span>
-        </div>
-        <div className="mt-auto text-center border-t border-slate-100 pt-2">
-          <span className="block text-[10px] text-slate-500">
-            Run Length Non-Uniformity: <span className="font-bold text-slate-700">0.85</span>
-          </span>
-          <span className="block text-[9px] text-slate-400 mt-1">Gray Level Run Length Matrix</span>
-        </div>
+      <div className="flex items-center justify-center h-full text-xs text-slate-400">
+        {family?.error || 'No data'}
       </div>
     );
   }
 
-  if (textureTab === 'glszm') {
-    return (
-      <div className="flex flex-col h-full">
-        <div className="w-full aspect-square max-h-[200px] mx-auto bg-slate-50 border border-slate-100 flex items-center justify-center mb-2">
-          <span className="text-xs text-slate-400">GLSZM Visual Map</span>
-        </div>
-        <div className="mt-auto text-center border-t border-slate-100 pt-2">
-          <span className="block text-[10px] text-slate-500">
-            Zone Emphasis: <span className="font-bold text-slate-700">Large</span>
-          </span>
-          <span className="block text-[9px] text-slate-400 mt-1">Gray Level Size Zone Matrix</span>
-        </div>
-      </div>
-    );
-  }
+  const labels = {
+    glcm: {
+      title: 'Gray Level Co-occurrence Matrix',
+      metrics: [
+        ['Contrast', family.contrast],
+        ['Homogeneity', family.homogeneity],
+      ],
+    },
+    glrlm: {
+      title: 'Gray Level Run Length Matrix',
+      metrics: [['Run Length Non-Uniformity', family.run_length_non_uniformity]],
+    },
+    glszm: {
+      title: 'Gray Level Size Zone Matrix',
+      metrics: [['Zone Size Non-Uniformity', family.zone_size_non_uniformity]],
+    },
+    ngtdm: {
+      title: 'Neighbourhood Gray Tone Difference',
+      metrics: [
+        ['Coarseness', family.coarseness],
+        ['Contrast', family.contrast],
+      ],
+    },
+  };
+
+  const info = labels[textureTab] || { title: textureTab.toUpperCase(), metrics: [] };
 
   return (
-    <div className="w-full h-full flex flex-col justify-between">
-      <div className="flex-1 flex items-center justify-center w-full aspect-square max-h-[160px] mx-auto bg-slate-50 border border-slate-100 rounded-md overflow-hidden relative mb-2">
-        <div className="absolute inset-2 grid grid-cols-4 gap-1 opacity-70">
-          <div className="bg-indigo-100 rounded-sm" />
-          <div className="bg-indigo-200 rounded-sm" />
-          <div className="bg-indigo-300 rounded-sm" />
-          <div className="bg-indigo-400 rounded-sm" />
-          <div className="bg-indigo-200 rounded-sm" />
-          <div className="bg-indigo-500 rounded-sm col-span-2 row-span-2" />
-          <div className="bg-indigo-300 rounded-sm" />
-          <div className="bg-indigo-300 rounded-sm" />
-          <div className="bg-indigo-400 rounded-sm" />
-          <div className="bg-indigo-400 rounded-sm" />
-          <div className="bg-indigo-300 rounded-sm" />
-          <div className="bg-indigo-200 rounded-sm" />
-          <div className="bg-indigo-100 rounded-sm" />
+    <div className="flex flex-col h-full">
+      {family.visual_map_base64 ? (
+        <img
+          src={`data:image/png;base64,${family.visual_map_base64}`}
+          alt={`${textureTab.toUpperCase()} heatmap`}
+          className="w-full aspect-square max-h-[200px] mx-auto mb-2 rounded border border-slate-100 object-contain bg-slate-50"
+        />
+      ) : (
+        <div className="w-full aspect-square max-h-[200px] mx-auto bg-slate-50 border border-slate-100 flex items-center justify-center mb-2 rounded">
+          <span className="text-xs text-slate-400">{textureTab.toUpperCase()} Visual Map</span>
         </div>
-        <span className="text-xs text-slate-600 font-medium z-10 bg-white/80 px-2 py-1 rounded backdrop-blur-sm">
-          NGTDM Visual Map
-        </span>
-      </div>
+      )}
       <div className="mt-auto text-center border-t border-slate-100 pt-2">
         <span className="block text-[10px] text-slate-500">
-          Coarseness: <span className="font-bold text-slate-700">0.03</span> | Contrast:{' '}
-          <span className="font-bold text-slate-700">0.12</span>
+          {info.metrics.map(([label, val], i) => (
+            <span key={label}>
+              {i > 0 && ' | '}
+              {label}: <span className="font-bold text-slate-700">{fmtDec(val, 4)}</span>
+            </span>
+          ))}
         </span>
-        <span className="block text-[9px] text-slate-400 mt-1">Neighbourhood Gray Tone Difference</span>
+        <span className="block text-[9px] text-slate-400 mt-1">{info.title}</span>
       </div>
     </div>
   );
 }
 
-export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode }) {
+// ── Sequence tab selector ───────────────────────────────
+function SeqTabs({ sequences, active, onChange }) {
+  return (
+    <div className="flex bg-slate-100 rounded-md p-0.5">
+      {sequences.map((seq) => (
+        <button
+          key={seq}
+          className={seqTabClass(active === seq)}
+          onClick={() => onChange(seq)}
+          type="button"
+        >
+          {SEQ_LABELS[seq] || seq.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ── Main component ──────────────────────────────────────
+export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode, analysisResult }) {
+  const bc = analysisResult?.backend_computations;
+  const sequences = bc?.available_sequences || [];
+  const defaultSeq = sequences.includes('t1ce') ? 't1ce' : sequences[0] || 't1ce';
+
+  const [histogramSeq, setHistogramSeq] = useState(defaultSeq);
+  const [textureSeq, setTextureSeq] = useState(defaultSeq);
   const [textureTab, setTextureTab] = useState('glcm');
+
+  // Derived data
+  const morphologyRows = useMemo(() => buildMorphologyRows(bc?.morphology), [bc?.morphology]);
+  const heterogeneityLabel = bc?.heterogeneity?.label || 'Heterogeneous';
+
+  // Current histogram data
+  const histData = bc?.histograms_by_sequence?.[histogramSeq];
+  const intensityStats = bc?.intensity_by_sequence?.[histogramSeq];
+  const histBars = useMemo(() => buildHistogramBars(histData?.normalized_counts), [histData]);
+
+  // Current texture data (for the active textureSeq)
+  const textureData = bc?.texture_by_sequence?.[textureSeq];
+
+  // Ratios
+  const ratios = bc?.ratios;
+  const enhancementPct = ratios?.t1ce_enhancement_index != null
+    ? Math.min(100, Math.round((ratios.t1ce_enhancement_index / 10) * 100))
+    : 0;
 
   return (
     <>
@@ -185,7 +203,11 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                 <span className="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded border border-indigo-200 uppercase tracking-wider">
                   Radiomics v2.1
                 </span>
-                <span className="text-slate-500 text-xs font-mono">ID: PT-2024-8832</span>
+                <span className="text-slate-500 text-xs font-mono">
+                  {bc?.computation_metadata?.computed_at
+                    ? new Date(bc.computation_metadata.computed_at).toLocaleString()
+                    : ''}
+                </span>
               </div>
               <h1 className="text-2xl lg:text-3xl font-bold text-slate-900 mb-1">Diagnostic Assessment</h1>
               <p className="text-slate-500 text-sm">Multi-parametric MRI Radiomics & AI Classification</p>
@@ -209,7 +231,9 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
           </div>
 
           <div className="grid grid-cols-12 gap-6">
+            {/* ── LEFT COLUMN ──────────────────────────────── */}
             <div className="col-span-12 lg:col-span-3 space-y-4">
+              {/* Clinical Markers (mostly LLM placeholders) */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex justify-between items-center">
                   <h3 className="font-bold text-slate-700 text-xs uppercase tracking-wide">Clinical Markers</h3>
@@ -254,9 +278,10 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                       <span className="text-slate-500 text-xs">Necrotic/Cystic</span>
                       <span className="font-mono font-bold text-slate-900 text-xs">Present</span>
                     </div>
+                    {/* ✅ Real: Heterogeneity from backend */}
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Heterogeneity</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">Heterogeneous</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs capitalize">{heterogeneityLabel}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Prox. to Ventricles</span>
@@ -270,6 +295,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                 </div>
               </div>
 
+              {/* Prognostic Markers (LLM placeholder) */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="bg-rose-50 px-4 py-2 border-b border-rose-100 flex justify-between items-center">
                   <h3 className="font-bold text-rose-800 text-xs uppercase tracking-wide">Prognostic Markers</h3>
@@ -289,6 +315,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                 </div>
               </div>
 
+              {/* ✅ Real: Morphology from backend */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex justify-between items-center">
                   <h3 className="font-bold text-slate-700 text-xs uppercase tracking-wide">Morphology</h3>
@@ -308,80 +335,66 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
               </div>
             </div>
 
+            {/* ── CENTER COLUMN ─────────────────────────────── */}
             <div className="col-span-12 lg:col-span-6 space-y-6">
+              {/* ✅ Real: Intensity Histogram */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
                 <div className="flex justify-between items-center mb-4">
                   <h3 className="font-bold text-slate-900 text-sm">Intensity Distributions & Histogram</h3>
-                  <div className="flex bg-slate-100 rounded-md p-0.5">
-                    <button className="px-2 py-0.5 text-xs font-medium rounded bg-white shadow-sm text-slate-800">
-                      T1ce
-                    </button>
-                    <button className="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">
-                      FLAIR
-                    </button>
-                    <button className="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">
-                      T1
-                    </button>
-                    <button className="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">
-                      T2
-                    </button>
-                  </div>
+                  <SeqTabs sequences={sequences} active={histogramSeq} onChange={setHistogramSeq} />
                 </div>
                 <div className="h-48 w-full flex items-end gap-1 relative border-b border-l border-slate-200 pl-2 pb-2">
                   <div className="w-full h-full flex items-end justify-between px-2 gap-0.5 z-10">
-                    {histogramBars.map((barClass, index) => (
-                      <div className={`${barClass} w-full rounded-t-sm group relative`} key={`${barClass}-${index}`} />
+                    {histBars.map((pct, i) => (
+                      <div
+                        key={i}
+                        className={`w-full rounded-t-sm ${barColorClass(pct)}`}
+                        style={{ height: `${pct}%` }}
+                      />
                     ))}
                   </div>
                   <div className="absolute top-2 right-2 flex flex-col items-end z-20 bg-white/80 p-2 rounded backdrop-blur-sm border border-slate-100">
                     <span className="text-[10px] text-slate-500 font-mono">
-                      Entropy: <span className="text-slate-800 font-bold">5.82</span>
+                      Entropy: <span className="text-slate-800 font-bold">{fmtDec(histData?.entropy, 2)}</span>
                     </span>
                     <span className="text-[10px] text-slate-500 font-mono">
-                      Energy: <span className="text-slate-800 font-bold">0.14</span>
+                      Energy: <span className="text-slate-800 font-bold">{fmtDec(histData?.energy, 4)}</span>
                     </span>
                   </div>
                 </div>
+                {/* ✅ Real: Intensity stats row */}
                 <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 mt-4 pt-4 border-t border-slate-100">
-                  <div className="text-center px-1">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Min</span>
-                    <span className="text-slate-800 font-bold text-xs">124</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Max</span>
-                    <span className="text-slate-800 font-bold text-xs">982</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Mean</span>
-                    <span className="text-slate-800 font-bold text-xs">452</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Median</span>
-                    <span className="text-slate-800 font-bold text-xs">448</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">StdDev</span>
-                    <span className="text-slate-800 font-bold text-xs">82.1</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Skew</span>
-                    <span className="text-slate-800 font-bold text-xs">-0.4</span>
-                  </div>
-                  <div className="text-center px-1 border-l border-slate-100">
-                    <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Kurt</span>
-                    <span className="text-slate-800 font-bold text-xs">3.2</span>
-                  </div>
+                  {[
+                    ['Min', intensityStats?.min],
+                    ['Max', intensityStats?.max],
+                    ['Mean', intensityStats?.mean],
+                    ['Median', intensityStats?.median],
+                    ['StdDev', intensityStats?.std_dev],
+                    ['Skew', intensityStats?.skewness],
+                    ['Kurt', intensityStats?.kurtosis],
+                  ].map(([label, val], i) => (
+                    <div key={label} className={`text-center px-1 ${i > 0 ? 'border-l border-slate-100' : ''}`}>
+                      <span className="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">{label}</span>
+                      <span className="text-slate-800 font-bold text-xs">{fmtDec(val, label === 'Skew' || label === 'Kurt' ? 2 : 1)}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-6">
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col h-[320px]">
-                  <div className="flex justify-between items-center mb-3">
+                {/* ✅ Real: Texture Analysis */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col h-[370px]">
+                  <div className="flex justify-between items-center mb-2">
                     <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Texture Analysis</h3>
                     <span className="material-symbols-outlined text-slate-400 text-xs">grid_on</span>
                   </div>
+                  {/* Independent sequence selector */}
+                  <div className="mb-2">
+                    <SeqTabs sequences={sequences} active={textureSeq} onChange={setTextureSeq} />
+                  </div>
+                  {/* Texture family tabs */}
                   <div className="flex space-x-1 border-b border-slate-100 mb-3 pb-1 overflow-x-auto">
-                    {textureTabs.map((tab) => (
+                    {textureFamilies.map((tab) => (
                       <button
                         className={textureTabClass(textureTab === tab)}
                         key={tab}
@@ -392,12 +405,13 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                       </button>
                     ))}
                   </div>
-                  <div className="relative flex-1">
-                    <TexturePanel textureTab={textureTab} />
+                  <div className="relative flex-1 overflow-hidden">
+                    <TexturePanel textureTab={textureTab} textureData={textureData} />
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 h-[320px] flex flex-col">
+                {/* ✅ Real: Intensity Comparison Map */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 h-[370px] flex flex-col">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
                       Intensity Comparison Map
@@ -405,28 +419,51 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                     <span className="material-symbols-outlined text-slate-400 text-xs">donut_large</span>
                   </div>
                   <div className="relative w-full aspect-square max-h-[200px] mx-auto bg-slate-50 rounded-lg flex items-center justify-center border border-slate-100 overflow-hidden mb-auto">
-                    <div className="absolute inset-4 rounded-full border-[8px] border-slate-200 border-t-emerald-500 border-r-emerald-500 rotate-45" />
-                    <div className="flex flex-col items-center z-10">
-                      <span className="text-2xl font-bold text-slate-800">1.8</span>
-                      <span className="text-[10px] text-slate-400 uppercase tracking-wide">T1ce / FLAIR</span>
-                    </div>
+                    {ratios?.ratio_map_base64 ? (
+                      <img
+                        src={`data:image/png;base64,${ratios.ratio_map_base64}`}
+                        alt="T1ce/FLAIR ratio map"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <>
+                        <div className="absolute inset-4 rounded-full border-[8px] border-slate-200 border-t-emerald-500 border-r-emerald-500 rotate-45" />
+                        <div className="flex flex-col items-center z-10">
+                          <span className="text-2xl font-bold text-slate-800">
+                            {ratios?.t1ce_flair_mean_ratio != null ? fmtDec(ratios.t1ce_flair_mean_ratio, 2) : '—'}
+                          </span>
+                          <span className="text-[10px] text-slate-400 uppercase tracking-wide">T1ce / FLAIR</span>
+                        </div>
+                      </>
+                    )}
                     <div className="absolute bottom-2 left-0 right-0 text-center">
-                      <span className="text-[10px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
-                        Mismatch: Present
-                      </span>
+                      {ratios?.mismatch_present != null && (
+                        <span
+                          className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                            ratios.mismatch_present
+                              ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
+                              : 'text-slate-500 bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          Mismatch: {ratios.mismatch_present ? 'Present' : 'Absent'}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="border-t border-slate-100 pt-3 mt-2">
                     <div className="flex justify-between items-center mb-1">
                       <span className="text-[10px] text-slate-500">Enhancement Index</span>
-                      <span className="text-xs font-bold text-slate-800">4.2</span>
+                      <span className="text-xs font-bold text-slate-800">
+                        {ratios?.t1ce_enhancement_index != null ? fmtDec(ratios.t1ce_enhancement_index, 2) : '—'}
+                      </span>
                     </div>
                     <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                      <div className="bg-primary w-[75%] h-full rounded-full" />
+                      <div className="bg-primary h-full rounded-full" style={{ width: `${enhancementPct}%` }} />
                     </div>
-                    <div className="mt-2 text-center">
-                      <span className="text-[10px] text-slate-500 italic">
-                        High T1ce uptake indicative of active tumor core
+                    <div className="mt-1 flex justify-between items-center">
+                      <span className="text-[10px] text-slate-400">T1ce / FLAIR Ratio</span>
+                      <span className="text-[10px] font-bold text-slate-600">
+                        {ratios?.t1ce_flair_mean_ratio != null ? fmtDec(ratios.t1ce_flair_mean_ratio, 2) : '—'}
                       </span>
                     </div>
                   </div>
@@ -434,6 +471,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
               </div>
             </div>
 
+            {/* ── RIGHT COLUMN (LLM placeholder) ──────────── */}
             <div className="col-span-12 lg:col-span-3">
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm h-full flex flex-col">
                 <div className="p-5 border-b border-slate-100">
