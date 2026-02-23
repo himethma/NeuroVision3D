@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 
 const modeButtonClass = (isActive) =>
   `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${
@@ -511,42 +512,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
         </div>
       </div>
 
-      <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent pt-12 pointer-events-none z-40">
-        <div className="max-w-4xl mx-auto pointer-events-auto">
-          <div className="relative group">
-            <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-400 rounded-xl blur opacity-20 group-hover:opacity-40 transition duration-500" />
-            <div className="relative flex flex-col gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-xl">
-              <div className="flex justify-between items-center mb-1 px-1">
-                <div className="flex items-center gap-2">
-                  <div className="size-2 bg-green-500 rounded-full animate-pulse" />
-                  <span className="text-xs font-medium text-slate-500">NeuroScout Copilot</span>
-                </div>
-                <button className="text-slate-400 hover:text-primary transition-colors" type="button">
-                  <span className="material-symbols-outlined text-lg">open_in_full</span>
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <div className="flex-1 relative">
-                  <input
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-4 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors placeholder-slate-400"
-                    placeholder="Ask about the GLCM texture features or survival prognosis..."
-                    type="text"
-                  />
-                </div>
-                <button className="bg-primary hover:bg-blue-600 text-white rounded-lg px-4 py-2 text-sm font-bold transition-colors flex items-center gap-2 shadow-lg shadow-blue-500/20 whitespace-nowrap">
-                  <span>Analyze</span>
-                  <span className="material-symbols-outlined text-sm">send</span>
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="text-center mt-2">
-            <p className="text-[10px] text-slate-400">
-              AI insights are adjunctive. Final diagnosis requires pathological confirmation.
-            </p>
-          </div>
-        </div>
-      </div>
+      <AiAnalysisCopilotAssistant />
     </>
   );
 }
