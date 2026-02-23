@@ -13,7 +13,6 @@ import {
 import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatientPlaceholder from '../components/ai-analysis/AiAnalysisPatientPlaceholder';
 import AiAnalysisRadiologistPlaceholder from '../components/ai-analysis/AiAnalysisRadiologistPlaceholder';
-import '../components/ai-analysis/AiAnalysisPlaceholder.css';
 
 function HeaderTabs({ active, canSaveProject, onSaveProject }) {
   const navigate = useNavigate();

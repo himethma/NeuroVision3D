@@ -95,7 +95,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
   return (
     <>
       <div
-        className="flex-1 overflow-y-auto p-4 lg:p-6 ai-analysis-placeholder-scroll"
+        className="flex-1 overflow-y-auto p-4 lg:p-6 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb:hover]:bg-slate-400"
         style={{ paddingBottom: `calc(${copilotInsetPx}px + env(safe-area-inset-bottom))` }}
       >
         <div className="max-w-[1600px] mx-auto w-full">
