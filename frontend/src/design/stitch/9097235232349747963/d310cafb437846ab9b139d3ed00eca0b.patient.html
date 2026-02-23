@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>NeuroScout AI - Patient Diagnostic Report</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#197fe6",
+                        "secondary": "#475569",
+                        "warm-bg": "#f8fafc",
+                        "card-bg": "#ffffff",
+                    },
+                    fontFamily: {
+                        "display": ["Space Grotesk", "sans-serif"],
+                        "body": ["Space Grotesk", "sans-serif"],
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "2xl": "1rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        body:has(#patient-mode:checked) .radiologist-only { display: none !important; }
+        body:has(#patient-mode:checked) .patient-visible { display: block !important; }
+        body:has(#patient-mode:checked) .patient-flex-visible { display: flex !important; }
+        body:has(#patient-mode:checked) .patient-grid-visible { display: grid !important; }
+        body:has(#radiologist-mode:checked) .patient-visible { display: none !important; }
+        body:has(#radiologist-mode:checked) .patient-flex-visible { display: none !important; }
+        body:has(#radiologist-mode:checked) .patient-grid-visible { display: none !important; }
+        body:has(#radiologist-mode:checked) .radiologist-only { display: block !important; }
+        body:has(#radiologist-mode:checked) .radiologist-grid { display: grid !important; }
+    </style>
+</head>
+<body class="bg-slate-50 font-display text-slate-900 h-screen flex flex-col overflow-hidden">
+<header class="flex flex-none items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 px-6 py-3 bg-white shadow-sm z-30">
+<div class="flex items-center gap-4 text-slate-900">
+<div class="size-6 text-primary">
+<span class="material-symbols-outlined text-3xl">neurology</span>
+</div>
+<h2 class="text-slate-900 text-lg font-bold leading-tight tracking-[-0.015em]">NeuroScout AI</h2>
+</div>
+<div class="hidden lg:flex absolute left-1/2 top-3 -translate-x-1/2">
+<div class="flex h-10 items-center justify-center rounded-lg bg-slate-100 p-1 border border-slate-200">
+<a class="flex h-full items-center justify-center rounded px-6 text-slate-500 hover:text-slate-900 transition-colors text-sm font-medium" href="#">
+                    MRI View
+                </a>
+<a class="flex h-full items-center justify-center rounded px-6 bg-white text-primary font-bold shadow-sm text-sm border border-slate-200/50" href="#">
+                    AI Analysis
+                </a>
+</div>
+</div>
+<div class="flex items-center gap-3">
+<button class="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm">
+<span class="material-symbols-outlined text-[18px] mr-2">save</span>
+<span>Save Project</span>
+</button>
+<button class="flex items-center justify-center rounded-lg h-9 px-4 bg-primary hover:bg-blue-600 text-white text-sm font-bold leading-normal transition-colors shadow-lg shadow-blue-500/20">
+<span class="material-symbols-outlined text-[18px] mr-2">download</span>
+<span>Export Report</span>
+</button>
+</div>
+</header>
+<main class="flex flex-1 overflow-hidden relative">
+<div class="w-full flex flex-col bg-slate-50 relative z-20 h-full">
+<div class="flex-1 overflow-y-auto p-4 lg:p-6 pb-48">
+<div class="max-w-[1400px] mx-auto w-full">
+<div class="flex flex-col md:flex-row justify-between items-start mb-8 gap-6">
+<div>
+<div class="flex items-center gap-2 mb-2">
+<span class="patient-visible bg-emerald-50 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200 uppercase tracking-wider flex items-center gap-1 w-fit">
+<span class="material-symbols-outlined text-sm">verified_user</span>
+                                    Patient Friendly View
+                                </span>
+<span class="radiologist-only bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded border border-indigo-200 uppercase tracking-wider">Radiomics v2.1</span>
+<span class="text-slate-500 text-xs font-mono bg-white px-2 py-0.5 rounded border border-slate-200">ID: PT-2024-8832</span>
+</div>
+<h1 class="text-2xl lg:text-3xl font-bold text-slate-900 mb-1">Diagnostic Assessment</h1>
+<p class="radiologist-only text-slate-500 text-sm">Multi-parametric MRI Radiomics &amp; AI Classification</p>
+<p class="patient-visible text-slate-500 text-sm hidden">Simplified summary of your MRI scan results powered by AI.</p>
+</div>
+<div class="flex h-9 items-center justify-center rounded-lg bg-slate-100 p-1 border border-slate-200">
+<label class="flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-slate-500 hover:text-slate-900 transition-colors has-[:checked]:bg-white has-[:checked]:text-primary has-[:checked]:font-bold has-[:checked]:shadow-sm border border-transparent has-[:checked]:border-slate-200/50 text-xs font-medium">
+<span class="truncate">Patient Mode</span>
+<input checked="" class="invisible w-0" id="patient-mode" name="view-mode" type="radio" value="Patient View"/>
+</label>
+<label class="flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-slate-500 hover:text-slate-900 transition-colors has-[:checked]:bg-white has-[:checked]:text-primary has-[:checked]:font-bold has-[:checked]:shadow-sm border border-transparent has-[:checked]:border-slate-200/50 text-xs font-medium">
+<span class="truncate">Radiologist Mode</span>
+<input class="invisible w-0" id="radiologist-mode" name="view-mode" type="radio" value="Radiologist View"/>
+</label>
+</div>
+</div>
+<div class="patient-grid-visible hidden grid-cols-12 gap-8">
+<div class="col-span-12">
+<h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">monitoring</span>
+                                Quick Stats
+                            </h3>
+<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">Volume</span>
+<div class="my-2 p-2 bg-blue-50 text-blue-600 rounded-full">
+<span class="material-symbols-outlined">square</span>
+</div>
+<span class="text-xl font-bold text-slate-800">14,203</span>
+<span class="text-[10px] text-slate-400">mm³</span>
+</div>
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">Max Diameter</span>
+<div class="my-2 p-2 bg-indigo-50 text-indigo-600 rounded-full">
+<span class="material-symbols-outlined">straighten</span>
+</div>
+<span class="text-xl font-bold text-slate-800">32.4</span>
+<span class="text-[10px] text-slate-400">mm</span>
+</div>
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">Internal Structure</span>
+<div class="my-2 p-2 bg-purple-50 text-purple-600 rounded-full">
+<span class="material-symbols-outlined">texture</span>
+</div>
+<span class="text-xl font-bold text-slate-800">Mixed</span>
+<span class="text-[10px] text-slate-400">Heterogeneous</span>
+</div>
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">Tumor Type</span>
+<div class="my-2 p-2 bg-amber-50 text-amber-600 rounded-full">
+<span class="material-symbols-outlined">category</span>
+</div>
+<span class="text-xl font-bold text-slate-800">Glioma</span>
+<span class="text-[10px] text-slate-400">Likely Classification</span>
+</div>
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">Predicted Grade</span>
+<div class="my-2 p-2 bg-rose-50 text-rose-600 rounded-full">
+<span class="material-symbols-outlined">warning</span>
+</div>
+<span class="text-xl font-bold text-rose-600">Grade IV</span>
+<span class="text-[10px] text-slate-400">High Risk</span>
+</div>
+<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center hover:shadow-md transition-shadow">
+<span class="text-xs text-slate-500 uppercase tracking-wide font-medium">AI Confidence</span>
+<div class="my-2 p-2 bg-emerald-50 text-emerald-600 rounded-full">
+<span class="material-symbols-outlined">verified</span>
+</div>
+<span class="text-xl font-bold text-emerald-600">98.4%</span>
+<span class="text-[10px] text-slate-400">Accuracy</span>
+</div>
+</div>
+</div>
+<div class="col-span-12 lg:col-span-8 space-y-6">
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="bg-gradient-to-r from-blue-50 to-indigo-50 px-6 py-4 border-b border-blue-100 flex justify-between items-center">
+<h3 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">psychology_alt</span>
+                                        Scan Summary
+                                    </h3>
+</div>
+<div class="p-6 md:p-8 space-y-6">
+<div class="prose prose-slate max-w-none">
+<p class="text-lg text-slate-800 leading-relaxed font-normal">
+                                            The MRI scan has identified a specific area of concern in the <strong>left frontal lobe</strong> of the brain.
+                                        </p>
+<p class="text-slate-800 leading-relaxed mt-4 font-normal">
+                                            Think of the brain like a house with different rooms for different functions. The scan shows a "localized growth" in the front-left room, which helps control movement and speech. This growth is roughly the size of a <strong>walnut (3.2 cm)</strong>.
+                                        </p>
+<div class="bg-slate-50 border border-slate-100 rounded-xl p-5 mt-6">
+<h4 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+<span class="material-symbols-outlined text-slate-400">help</span>
+                                                Confidence Levels
+                                            </h4>
+<p class="text-sm text-slate-600 mb-3">Our AI system is highly confident in this assessment based on thousands of similar cases.</p>
+<div class="flex items-center gap-4">
+<div class="flex-1 h-3 bg-slate-200 rounded-full overflow-hidden">
+<div class="h-full bg-emerald-500 w-[98.4%] rounded-full"></div>
+</div>
+<span class="text-sm font-bold text-emerald-600">98.4% Certainty</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+<h3 class="font-bold text-slate-800 text-lg mb-4 flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">analytics</span>
+                                    Detailed Insights
+                                </h3>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+<div class="space-y-4">
+<div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+<div>
+<p class="text-xs text-slate-500 font-medium">Precise Location</p>
+<p class="text-sm font-bold text-slate-800">Left Hemisphere, Frontal Lobe</p>
+</div>
+<span class="material-symbols-outlined text-slate-300">location_on</span>
+</div>
+<div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+<div>
+<p class="text-xs text-slate-500 font-medium">Depth</p>
+<p class="text-sm font-bold text-slate-800">Subcortical</p>
+</div>
+<span class="material-symbols-outlined text-slate-300">layers</span>
+</div>
+</div>
+<div class="space-y-4">
+<div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+<div>
+<p class="text-xs text-slate-500 font-medium">Brain Shift</p>
+<p class="text-sm font-bold text-slate-800">1.2 mm</p>
+</div>
+<span class="material-symbols-outlined text-slate-300">compare_arrows</span>
+</div>
+<div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+<div>
+<p class="text-xs text-slate-500 font-medium">Surface Area Involvement</p>
+<p class="text-sm font-bold text-slate-800">3,842 mm²</p>
+</div>
+<span class="material-symbols-outlined text-slate-300">grid_on</span>
+</div>
+</div>
+<div class="col-span-1 md:col-span-2 mt-2">
+<div class="p-3 bg-amber-50 rounded-lg border border-amber-100 flex items-center justify-between">
+<div>
+<p class="text-xs text-amber-800 font-medium mb-1">Proximity to Key Structures (Ventricles)</p>
+</div>
+<span class="text-sm font-bold text-amber-900">12 mm</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="col-span-12 lg:col-span-4 space-y-6">
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="p-4 border-b border-slate-100 bg-emerald-50/50 flex justify-between items-center">
+<h3 class="font-bold text-slate-800 text-md flex items-center gap-2">
+<span class="material-symbols-outlined text-emerald-600">assignment_turned_in</span>
+                                        Next Steps
+                                    </h3>
+</div>
+<div class="p-4">
+<ul class="space-y-3">
+<li class="flex items-center gap-3">
+<span class="material-symbols-outlined text-emerald-500 text-lg">check_circle</span>
+<span class="text-sm text-slate-700 font-medium">Schedule Neurosurgical Consultation</span>
+</li>
+<li class="flex items-center gap-3">
+<span class="material-symbols-outlined text-emerald-500 text-lg">check_circle</span>
+<span class="text-sm text-slate-700 font-medium">Arrange Functional MRI</span>
+</li>
+<li class="flex items-center gap-3">
+<span class="material-symbols-outlined text-emerald-500 text-lg">check_circle</span>
+<span class="text-sm text-slate-700 font-medium">Obtain Oncology Referral</span>
+</li>
+</ul>
+</div>
+</div>
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 h-full">
+<h3 class="font-bold text-slate-800 text-lg mb-4 flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">forum</span>
+                                    Questions for your Doctor
+                                </h3>
+<div class="space-y-3">
+<div class="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group">
+<div class="flex items-start gap-3">
+<span class="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">1</span>
+<p class="text-sm text-slate-700">Can you explain what 'Grade IV' means for my specific situation and treatment options?</p>
+</div>
+</div>
+<div class="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group">
+<div class="flex items-start gap-3">
+<span class="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">2</span>
+<p class="text-sm text-slate-700">Is the location in the frontal lobe accessible for surgery, and what are the risks?</p>
+</div>
+</div>
+<div class="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group">
+<div class="flex items-start gap-3">
+<span class="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">3</span>
+<p class="text-sm text-slate-700">What is the timeline for seeing a specialist and starting treatment?</p>
+</div>
+</div>
+<div class="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group">
+<div class="flex items-start gap-3">
+<span class="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">4</span>
+<p class="text-sm text-slate-700">Are there any activities I should avoid while waiting for treatment?</p>
+</div>
+</div>
+<div class="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group">
+<div class="flex items-start gap-3">
+<span class="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">5</span>
+<p class="text-sm text-slate-700">What are the potential side effects of the recommended surgery?</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="radiologist-grid grid-cols-12 gap-6 radiologist-only">
+<div class="col-span-12 lg:col-span-3 space-y-4">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="bg-slate-50 px-4 py-2 border-b border-slate-200 flex justify-between items-center">
+<h3 class="font-bold text-slate-700 text-xs uppercase tracking-wide">Clinical Markers</h3>
+<span class="material-symbols-outlined text-slate-400 text-sm">clinical_notes</span>
+</div>
+<div class="p-4 space-y-3">
+<div class="flex justify-between items-center pb-2 border-b border-slate-100">
+<span class="text-slate-500 text-xs">Tumor Type</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Glioma</span>
+</div>
+<div class="pt-1">
+<div class="flex justify-between text-sm mb-1">
+<span class="text-slate-500">Predicted Grade</span>
+<span class="font-bold text-red-600">Grade IV (GBM)</span>
+</div>
+<div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+<div class="bg-red-500 w-[92%] h-full rounded-full"></div>
+</div>
+<div class="flex justify-between mt-1">
+<span class="text-[10px] text-slate-400">Confidence</span>
+<span class="text-[10px] font-bold text-slate-600">98.4%</span>
+</div>
+</div>
+<div class="border-t border-slate-100 pt-3 space-y-2">
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Hemisphere</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Left</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Lobe</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Frontal</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Depth</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Subcortical</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Cortical Inv.</span>
+<span class="font-mono font-bold text-slate-900 text-xs text-red-500">Positive</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Necrotic/Cystic</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Present</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Heterogeneity</span>
+<span class="font-mono font-bold text-slate-900 text-xs">Heterogeneous</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-slate-500 text-xs">Prox. to Ventricles</span>
+<span class="font-mono font-bold text-slate-900 text-xs">12mm</span>
+</div>
+<div class="flex justify-between items-center border-t border-slate-100 pt-2 mt-2">
+<span class="text-slate-500 text-xs font-medium">Midline Shift</span>
+<span class="font-mono font-bold text-slate-900 text-xs">1.2 mm</span>
+</div>
+</div>
+</div>
+</div>
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden radiologist-only">
+<div class="bg-rose-50 px-4 py-2 border-b border-rose-100 flex justify-between items-center">
+<h3 class="font-bold text-rose-800 text-xs uppercase tracking-wide">Prognostic Markers</h3>
+<span class="material-symbols-outlined text-rose-400 text-sm">medical_services</span>
+</div>
+<div class="p-4 grid grid-cols-2 gap-4">
+<div class="text-center">
+<span class="block text-slate-500 text-[10px] mb-1">Risk Score</span>
+<span class="block text-rose-600 font-bold text-xl">High</span>
+<span class="block text-slate-400 text-[10px] mt-0.5">Tier 3</span>
+</div>
+<div class="text-center border-l border-slate-100">
+<span class="block text-slate-500 text-[10px] mb-1">Survival Est.</span>
+<span class="block text-slate-800 font-bold text-xl">12-15</span>
+<span class="block text-slate-400 text-[10px] mt-0.5">Months</span>
+</div>
+</div>
+</div>
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="bg-slate-50 px-4 py-2 border-b border-slate-200 flex justify-between items-center">
+<h3 class="font-bold text-slate-700 text-xs uppercase tracking-wide">Morphology</h3>
+<span class="material-symbols-outlined text-slate-400 text-sm">category</span>
+</div>
+<div class="divide-y divide-slate-100">
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Volume</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">14,203</span>
+<span class="block text-slate-400 text-[10px]">mm³</span>
+</div>
+</div>
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Surface Area</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">3,842</span>
+<span class="block text-slate-400 text-[10px]">mm²</span>
+</div>
+</div>
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Max Diameter</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">32.4</span>
+<span class="block text-slate-400 text-[10px]">mm</span>
+</div>
+</div>
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Sphericity</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">0.68</span>
+<span class="block text-slate-400 text-[10px]">index</span>
+</div>
+</div>
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Compactness</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">0.42</span>
+<span class="block text-slate-400 text-[10px]">index</span>
+</div>
+</div>
+<div class="p-3 flex justify-between items-center">
+<span class="text-slate-500 text-xs">Irregularity</span>
+<div class="text-right">
+<span class="block text-slate-900 font-bold text-sm">0.76</span>
+<span class="block text-slate-400 text-[10px]">index</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="col-span-12 lg:col-span-6 space-y-6">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+<div class="flex justify-between items-center mb-4">
+<h3 class="font-bold text-slate-900 text-sm">Intensity Distributions &amp; Histogram</h3>
+<div class="flex bg-slate-100 rounded-md p-0.5">
+<button class="px-2 py-0.5 text-xs font-medium rounded bg-white shadow-sm text-slate-800">T1ce</button>
+<button class="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">FLAIR</button>
+<button class="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">T1</button>
+<button class="px-2 py-0.5 text-xs font-medium rounded text-slate-500 hover:text-slate-700">T2</button>
+</div>
+</div>
+<div class="h-48 w-full flex items-end gap-1 relative border-b border-l border-slate-200 pl-2 pb-2">
+<div class="w-full h-full flex items-end justify-between px-2 gap-0.5 z-10">
+<div class="bg-blue-100 w-full h-[5%] rounded-t-sm group relative"><div class="hidden group-hover:block absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-[10px] px-1 rounded">5%</div></div>
+<div class="bg-blue-200 w-full h-[15%] rounded-t-sm group relative"></div>
+<div class="bg-blue-300 w-full h-[35%] rounded-t-sm group relative"></div>
+<div class="bg-blue-400 w-full h-[65%] rounded-t-sm group relative"></div>
+<div class="bg-blue-500 w-full h-[85%] rounded-t-sm group relative"></div>
+<div class="bg-blue-600 w-full h-[95%] rounded-t-sm group relative"></div>
+<div class="bg-blue-500 w-full h-[70%] rounded-t-sm group relative"></div>
+<div class="bg-blue-400 w-full h-[45%] rounded-t-sm group relative"></div>
+<div class="bg-blue-300 w-full h-[25%] rounded-t-sm group relative"></div>
+<div class="bg-blue-200 w-full h-[10%] rounded-t-sm group relative"></div>
+<div class="bg-blue-100 w-full h-[5%] rounded-t-sm group relative"></div>
+</div>
+<div class="absolute top-2 right-2 flex flex-col items-end z-20 bg-white/80 p-2 rounded backdrop-blur-sm border border-slate-100">
+<span class="text-[10px] text-slate-500 font-mono">Entropy: <span class="text-slate-800 font-bold">5.82</span></span>
+<span class="text-[10px] text-slate-500 font-mono">Energy: <span class="text-slate-800 font-bold">0.14</span></span>
+</div>
+</div>
+<div class="grid grid-cols-4 sm:grid-cols-7 gap-2 mt-4 pt-4 border-t border-slate-100">
+<div class="text-center px-1">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Min</span>
+<span class="text-slate-800 font-bold text-xs">124</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Max</span>
+<span class="text-slate-800 font-bold text-xs">982</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Mean</span>
+<span class="text-slate-800 font-bold text-xs">452</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Median</span>
+<span class="text-slate-800 font-bold text-xs">448</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">StdDev</span>
+<span class="text-slate-800 font-bold text-xs">82.1</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Skew</span>
+<span class="text-slate-800 font-bold text-xs">-0.4</span>
+</div>
+<div class="text-center px-1 border-l border-slate-100">
+<span class="block text-slate-400 text-[9px] uppercase tracking-wider mb-1">Kurt</span>
+<span class="text-slate-800 font-bold text-xs">3.2</span>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-6">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col h-[320px]">
+<div class="flex justify-between items-center mb-3">
+<h3 class="font-bold text-slate-900 text-xs uppercase tracking-wide">Texture Analysis</h3>
+<span class="material-symbols-outlined text-slate-400 text-xs">grid_on</span>
+</div>
+<input class="hidden" id="tab-glcm" name="texture-tabs" type="radio"/>
+<input class="hidden" id="tab-glrlm" name="texture-tabs" type="radio"/>
+<input class="hidden" id="tab-glszm" name="texture-tabs" type="radio"/>
+<input checked="" class="hidden" id="tab-ngtdm" name="texture-tabs" type="radio"/>
+<div class="flex space-x-1 border-b border-slate-100 mb-3 pb-1 overflow-x-auto">
+<label class="cursor-pointer px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-primary transition-colors border-b-2 border-transparent peer-checked/tab-glcm:border-primary peer-checked/tab-glcm:text-primary" for="tab-glcm">GLCM</label>
+<label class="cursor-pointer px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-primary transition-colors border-b-2 border-transparent peer-checked/tab-glrlm:border-primary peer-checked/tab-glrlm:text-primary" for="tab-glrlm">GLRLM</label>
+<label class="cursor-pointer px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-primary transition-colors border-b-2 border-transparent peer-checked/tab-glszm:border-primary peer-checked/tab-glszm:text-primary" for="tab-glszm">GLSZM</label>
+<label class="cursor-pointer px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-primary transition-colors border-b-2 border-transparent peer-checked/tab-ngtdm:border-primary peer-checked/tab-ngtdm:text-primary" for="tab-ngtdm">NGTDM</label>
+</div>
+<div class="relative flex-1">
+<div class="tab-content absolute inset-0 flex flex-col" id="content-glcm">
+<div class="heatmap-grid w-full aspect-square max-h-[200px] mx-auto mb-2">
+<div class="heatmap-cell bg-indigo-100"></div><div class="heatmap-cell bg-indigo-200"></div><div class="heatmap-cell bg-indigo-300"></div><div class="heatmap-cell bg-indigo-400"></div><div class="heatmap-cell bg-indigo-500"></div>
+<div class="heatmap-cell bg-indigo-200"></div><div class="heatmap-cell bg-indigo-300"></div><div class="heatmap-cell bg-indigo-400"></div><div class="heatmap-cell bg-indigo-500"></div><div class="heatmap-cell bg-indigo-600"></div>
+<div class="heatmap-cell bg-indigo-300"></div><div class="heatmap-cell bg-indigo-400"></div><div class="heatmap-cell bg-indigo-500"></div><div class="heatmap-cell bg-indigo-600"></div><div class="heatmap-cell bg-indigo-700"></div>
+<div class="heatmap-cell bg-indigo-400"></div><div class="heatmap-cell bg-indigo-500"></div><div class="heatmap-cell bg-indigo-600"></div><div class="heatmap-cell bg-indigo-700"></div><div class="heatmap-cell bg-indigo-800"></div>
+<div class="heatmap-cell bg-indigo-500"></div><div class="heatmap-cell bg-indigo-600"></div><div class="heatmap-cell bg-indigo-700"></div><div class="heatmap-cell bg-indigo-800"></div><div class="heatmap-cell bg-indigo-900"></div>
+</div>
+<div class="mt-auto text-center border-t border-slate-100 pt-2">
+<span class="block text-[10px] text-slate-500">Contrast: <span class="font-bold text-slate-700">High</span> | Homogeneity: <span class="font-bold text-slate-700">Low</span></span>
+<span class="block text-[9px] text-slate-400 mt-1">Gray Level Co-occurrence Matrix</span>
+</div>
+</div>
+<div class="tab-content absolute inset-0 flex flex-col" id="content-glrlm">
+<div class="w-full aspect-square max-h-[200px] mx-auto bg-slate-50 border border-slate-100 flex items-center justify-center mb-2">
+<span class="text-xs text-slate-400">GLRLM Visual Map</span>
+</div>
+<div class="mt-auto text-center border-t border-slate-100 pt-2">
+<span class="block text-[10px] text-slate-500">Run Length Non-Uniformity: <span class="font-bold text-slate-700">0.85</span></span>
+<span class="block text-[9px] text-slate-400 mt-1">Gray Level Run Length Matrix</span>
+</div>
+</div>
+<div class="tab-content absolute inset-0 flex flex-col" id="content-glszm">
+<div class="w-full aspect-square max-h-[200px] mx-auto bg-slate-50 border border-slate-100 flex items-center justify-center mb-2">
+<span class="text-xs text-slate-400">GLSZM Visual Map</span>
+</div>
+<div class="mt-auto text-center border-t border-slate-100 pt-2">
+<span class="block text-[10px] text-slate-500">Zone Emphasis: <span class="font-bold text-slate-700">Large</span></span>
+<span class="block text-[9px] text-slate-400 mt-1">Gray Level Size Zone Matrix</span>
+</div>
+</div>
+<div class="tab-content absolute inset-0 flex flex-col" id="content-ngtdm">
+<div class="w-full h-full flex flex-col justify-between">
+<div class="flex-1 flex items-center justify-center w-full aspect-square max-h-[160px] mx-auto bg-slate-50 border border-slate-100 rounded-md overflow-hidden relative mb-2">
+<div class="absolute inset-2 grid grid-cols-4 gap-1 opacity-70">
+<div class="bg-indigo-100 rounded-sm"></div><div class="bg-indigo-200 rounded-sm"></div><div class="bg-indigo-300 rounded-sm"></div><div class="bg-indigo-400 rounded-sm"></div>
+<div class="bg-indigo-200 rounded-sm"></div><div class="bg-indigo-500 rounded-sm col-span-2 row-span-2"></div><div class="bg-indigo-300 rounded-sm"></div>
+<div class="bg-indigo-300 rounded-sm"></div><div class="bg-indigo-400 rounded-sm"></div>
+<div class="bg-indigo-400 rounded-sm"></div><div class="bg-indigo-300 rounded-sm"></div><div class="bg-indigo-200 rounded-sm"></div><div class="bg-indigo-100 rounded-sm"></div>
+</div>
+<span class="text-xs text-slate-600 font-medium z-10 bg-white/80 px-2 py-1 rounded backdrop-blur-sm">NGTDM Visual Map</span>
+</div>
+<div class="mt-auto text-center border-t border-slate-100 pt-2">
+<span class="block text-[10px] text-slate-500">Coarseness: <span class="font-bold text-slate-700">0.03</span> | Contrast: <span class="font-bold text-slate-700">0.12</span></span>
+<span class="block text-[9px] text-slate-400 mt-1">Neighbourhood Gray Tone Difference</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 h-[320px] flex flex-col">
+<div class="flex justify-between items-center mb-3">
+<h3 class="font-bold text-slate-900 text-xs uppercase tracking-wide">Intensity Comparison Map</h3>
+<span class="material-symbols-outlined text-slate-400 text-xs">donut_large</span>
+</div>
+<div class="relative w-full aspect-square max-h-[200px] mx-auto bg-slate-50 rounded-lg flex items-center justify-center border border-slate-100 overflow-hidden mb-auto">
+<div class="absolute inset-4 rounded-full border-[8px] border-slate-200 border-t-emerald-500 border-r-emerald-500 rotate-45"></div>
+<div class="flex flex-col items-center z-10">
+<span class="text-2xl font-bold text-slate-800">1.8</span>
+<span class="text-[10px] text-slate-400 uppercase tracking-wide">T1ce / FLAIR</span>
+</div>
+<div class="absolute bottom-2 left-0 right-0 text-center">
+<span class="text-[10px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">Mismatch: Present</span>
+</div>
+</div>
+<div class="border-t border-slate-100 pt-3 mt-2">
+<div class="flex justify-between items-center mb-1">
+<span class="text-[10px] text-slate-500">Enhancement Index</span>
+<span class="text-xs font-bold text-slate-800">4.2</span>
+</div>
+<div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary w-[75%] h-full rounded-full"></div>
+</div>
+<div class="mt-2 text-center">
+<span class="text-[10px] text-slate-500 italic">High T1ce uptake indicative of active tumor core</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="col-span-12 lg:col-span-3">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm h-full flex flex-col">
+<div class="p-5 border-b border-slate-100">
+<h3 class="font-bold text-slate-900 text-lg mb-1">Diagnostic Report</h3>
+<p class="text-xs text-slate-500">Automated Summary</p>
+</div>
+<div class="p-5 flex-1 overflow-y-auto text-sm space-y-6">
+<div class="radiologist-only space-y-6">
+<div>
+<h4 class="font-bold text-slate-800 mb-2 flex items-center gap-2">
+<span class="material-symbols-outlined text-amber-500 text-base">warning</span>
+                                                Key Findings
+                                            </h4>
+<ul class="space-y-2 bg-amber-50/50 p-3 rounded border border-amber-100/50">
+<li class="flex items-start gap-2 text-xs text-slate-800">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0"></span>
+<span><strong>Aggressive Growth:</strong> Rapid interval progression compared to prior imaging.</span>
+</li>
+<li class="flex items-start gap-2 text-xs text-slate-800">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0"></span>
+<span><strong>High Cellularity:</strong> Restricted diffusion confirmed on DWI/ADC maps.</span>
+</li>
+<li class="flex items-start gap-2 text-xs text-slate-800">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0"></span>
+<span><strong>Vascularity:</strong> Elevated rCBV indicating neo-angiogenesis.</span>
+</li>
+</ul>
+</div>
+<div>
+<h4 class="font-bold text-slate-800 mb-2 flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-base">description</span>
+                                                Radiology Summary
+                                            </h4>
+<p class="text-slate-600 leading-relaxed text-sm bg-slate-50 p-3 rounded border border-slate-100">
+<strong>Finding:</strong> 3.2cm Glioblastoma Multiforme in left frontal lobe.
+                                                Heterogeneous enhancement on T1ce with central necrosis. Peritumoral edema visualized on FLAIR extending 1.5cm beyond contrast margins.
+                                            </p>
+</div>
+<div>
+<h4 class="font-bold text-slate-800 mb-2 flex items-center gap-2">
+<span class="material-symbols-outlined text-amber-500 text-base">compress</span>
+                                                Mass Effect Description
+                                            </h4>
+<ul class="space-y-2">
+<li class="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0"></span>
+                                                    Mass effect present. Midline shift minimal (&lt; 2mm).
+                                                </li>
+<li class="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0"></span>
+                                                    Compression of ipsilateral lateral ventricle.
+                                                </li>
+</ul>
+</div>
+<div>
+<h4 class="font-bold text-slate-800 mb-2 flex items-center gap-2">
+<span class="material-symbols-outlined text-emerald-500 text-base">next_plan</span>
+                                                Recommended Next Steps
+                                            </h4>
+<ul class="space-y-2">
+<li class="flex items-center gap-2 text-xs text-slate-600">
+<span class="material-symbols-outlined text-sm text-slate-400">check_box_outline_blank</span>
+                                                    Neurosurgical consultation
+                                                </li>
+<li class="flex items-center gap-2 text-xs text-slate-600">
+<span class="material-symbols-outlined text-sm text-slate-400">check_box_outline_blank</span>
+                                                    Functional MRI for motor strip mapping
+                                                </li>
+<li class="flex items-center gap-2 text-xs text-slate-600">
+<span class="material-symbols-outlined text-sm text-slate-400">check_box_outline_blank</span>
+                                                    Oncology referral (Temozolomide protocol)
+                                                </li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="absolute bottom-0 left-0 right-0 p-4 pointer-events-none z-40 transition-all duration-300">
+<div class="patient-visible hidden absolute inset-0 bg-gradient-to-t from-white via-white/95 to-transparent h-[140%] -top-[40%]"></div>
+<div class="radiologist-only absolute inset-0 bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent pt-12"></div>
+<div class="max-w-4xl mx-auto pointer-events-auto relative z-10">
+<div class="patient-flex-visible hidden justify-center gap-2 mb-4 flex-wrap">
+<button class="bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-full border border-slate-200 shadow-sm transition-colors">
+                            "What does this mean for me?"
+                        </button>
+<button class="bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-full border border-slate-200 shadow-sm transition-colors">
+                            "Explain the findings in simple words"
+                        </button>
+<button class="bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-full border border-slate-200 shadow-sm transition-colors">
+                            "Is this treatable?"
+                        </button>
+</div>
+<div class="relative group">
+<div class="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-400 rounded-xl blur opacity-20 group-hover:opacity-40 transition duration-500"></div>
+<div class="relative flex flex-col gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-xl">
+<div class="flex justify-between items-center mb-1 px-1">
+<div class="flex items-center gap-2">
+<div class="size-2 bg-green-500 rounded-full animate-pulse"></div>
+<span class="text-xs font-medium text-slate-500">NeuroScout Copilot</span>
+<span class="patient-visible hidden text-[10px] bg-blue-100 text-blue-700 px-1.5 rounded">Patient Assistant</span>
+</div>
+<button class="text-slate-400 hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-lg">open_in_full</span>
+</button>
+</div>
+<div class="flex gap-2">
+<div class="flex-1 relative">
+<input class="radiologist-only w-full bg-slate-50 border border-slate-200 rounded-lg pl-4 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors placeholder-slate-400" placeholder="Ask about the GLCM texture features or survival prognosis..." type="text"/>
+<input class="patient-visible hidden w-full bg-slate-50 border border-slate-200 rounded-lg pl-4 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors placeholder-slate-400" placeholder="Ask a question about your results..." type="text"/>
+</div>
+<button class="bg-primary hover:bg-blue-600 text-white rounded-lg px-4 py-2 text-sm font-bold transition-colors flex items-center gap-2 shadow-lg shadow-blue-500/20 whitespace-nowrap">
+<span>Analyze</span>
+<span class="material-symbols-outlined text-sm">send</span>
+</button>
+</div>
+</div>
+</div>
+<div class="text-center mt-2">
+<p class="text-[10px] text-slate-400">AI insights are adjunctive. Final diagnosis requires pathological confirmation.</p>
+</div>
+</div>
+</div>
+</div>
+</main>
+
+</body></html>
