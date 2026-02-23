@@ -205,6 +205,86 @@ def _matrix_to_heatmap_base64(matrix: np.ndarray, title: str = "") -> str:
     return _fig_to_base64(fig)
 
 
+def _build_glrlm(quantized: np.ndarray, mask: np.ndarray, n_levels: int) -> np.ndarray:
+    """Build a Gray Level Run Length Matrix from a 2D quantized image (tumor-masked).
+    Rows = gray levels (1..n_levels), Cols = run lengths.
+    Scans horizontally (angle=0)."""
+    max_run = quantized.shape[1]
+    glrlm = np.zeros((n_levels, max_run), dtype=np.float64)
+    for r in range(quantized.shape[0]):
+        run_val = 0
+        run_len = 0
+        for c in range(quantized.shape[1]):
+            if not mask[r, c]:
+                if run_len > 0 and run_val > 0:
+                    glrlm[run_val - 1, run_len - 1] += 1
+                run_val = 0
+                run_len = 0
+                continue
+            v = quantized[r, c]
+            if v == run_val and v > 0:
+                run_len += 1
+            else:
+                if run_len > 0 and run_val > 0:
+                    glrlm[run_val - 1, run_len - 1] += 1
+                run_val = v
+                run_len = 1
+        if run_len > 0 and run_val > 0:
+            glrlm[run_val - 1, run_len - 1] += 1
+    # Trim trailing zero columns
+    col_sums = glrlm.sum(axis=0)
+    last_nonzero = np.max(np.where(col_sums > 0)[0]) + 1 if np.any(col_sums > 0) else 1
+    return glrlm[:, :last_nonzero]
+
+
+def _build_glszm(quantized: np.ndarray, mask: np.ndarray, n_levels: int) -> np.ndarray:
+    """Build a Gray Level Size Zone Matrix from a 2D quantized image (tumor-masked).
+    Rows = gray levels (1..n_levels), Cols = zone sizes."""
+    from scipy.ndimage import label as ndlabel
+    max_size = mask.sum()
+    glszm = np.zeros((n_levels, max(max_size, 1)), dtype=np.float64)
+    for gl in range(1, n_levels + 1):
+        binary = (quantized == gl) & mask
+        if not np.any(binary):
+            continue
+        labeled, n_zones = ndlabel(binary)
+        for zone_id in range(1, n_zones + 1):
+            size = int(np.sum(labeled == zone_id))
+            if size > 0:
+                glszm[gl - 1, size - 1] += 1
+    # Trim trailing zero columns
+    col_sums = glszm.sum(axis=0)
+    last_nonzero = np.max(np.where(col_sums > 0)[0]) + 1 if np.any(col_sums > 0) else 1
+    return glszm[:, :last_nonzero]
+
+
+def _build_ngtdm(quantized: np.ndarray, mask: np.ndarray, n_levels: int) -> np.ndarray:
+    """Build a Neighbourhood Gray Tone Difference Matrix (1D: one value per gray level).
+    Returns an (n_levels, 3) array: [count, avg_neighbour, |i - avg_neighbour|]."""
+    from scipy.ndimage import uniform_filter
+    padded = quantized.astype(np.float64)
+    padded[~mask] = 0
+    # Average of 8-connected neighbours (3x3 kernel excluding center)
+    kernel_sum = uniform_filter(padded, size=3, mode='constant', cval=0) * 9.0
+    count_map = uniform_filter(mask.astype(np.float64), size=3, mode='constant', cval=0) * 9.0
+    # Subtract center
+    neighbour_sum = kernel_sum - padded
+    neighbour_count = count_map - mask.astype(np.float64)
+    ngtdm = np.zeros((n_levels, 3), dtype=np.float64)
+    for gl in range(1, n_levels + 1):
+        idx = (quantized == gl) & mask
+        n_voxels = idx.sum()
+        if n_voxels == 0:
+            continue
+        safe = idx & (neighbour_count > 0)
+        if safe.sum() == 0:
+            continue
+        avg_n = neighbour_sum[safe] / neighbour_count[safe]
+        diff = np.abs(gl - avg_n).sum()
+        ngtdm[gl - 1] = [n_voxels, avg_n.mean(), diff]
+    return ngtdm
+
+
 def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> Dict[str, Any]:
     """Compute GLCM, GLRLM, GLSZM, NGTDM features for one sequence."""
     z = _tumor_centroid_slice(mask_bool)
@@ -264,8 +344,11 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
                 name = key.replace('original_ngtdm_', '')
                 ngtdm_map[name] = v
 
-        # Generate GLCM visual map (co-occurrence matrix) - tumor region only
+        # ------ Build quantized tumor crop (shared by all visual maps) ------
         glcm_visual = ""
+        glrlm_visual = ""
+        glszm_visual = ""
+        ngtdm_visual = ""
         try:
             from skimage.feature import graycomatrix
             img_slice = volume[:, :, z]
@@ -290,7 +373,7 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
                         1, n_levels
                     )
 
-                    # Compute GLCM with n_levels+1 (0 = background), then strip row/col 0
+                    # GLCM visual
                     glcm_full = graycomatrix(quantized, distances=[1], angles=[0],
                                              levels=n_levels + 1, symmetric=True, normed=False)
                     glcm_tumor = glcm_full[1:, 1:, 0, 0].astype(np.float64)
@@ -298,6 +381,21 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
                     if total > 0:
                         glcm_tumor /= total
                     glcm_visual = _matrix_to_heatmap_base64(glcm_tumor, "GLCM")
+
+                    # GLRLM visual
+                    glrlm_matrix = _build_glrlm(quantized, crop_msk, n_levels)
+                    if glrlm_matrix.sum() > 0:
+                        glrlm_visual = _matrix_to_heatmap_base64(glrlm_matrix, "GLRLM")
+
+                    # GLSZM visual
+                    glszm_matrix = _build_glszm(quantized, crop_msk, n_levels)
+                    if glszm_matrix.sum() > 0:
+                        glszm_visual = _matrix_to_heatmap_base64(glszm_matrix, "GLSZM")
+
+                    # NGTDM visual (bar-like: n_levels x 3)
+                    ngtdm_matrix = _build_ngtdm(quantized, crop_msk, n_levels)
+                    if ngtdm_matrix.sum() > 0:
+                        ngtdm_visual = _matrix_to_heatmap_base64(ngtdm_matrix, "NGTDM")
         except Exception:
             pass
 
@@ -315,21 +413,21 @@ def compute_texture_for_sequence(volume: np.ndarray, mask_bool: np.ndarray) -> D
             "long_run_emphasis": glrlm_map.get("LongRunEmphasis", 0.0),
             "run_length_non_uniformity": glrlm_map.get("RunLengthNonUniformity", 0.0),
             "all_features": glrlm_map,
-            "visual_map_base64": "",
+            "visual_map_base64": glrlm_visual,
         }
         result["glszm"] = {
             "small_zone_emphasis": glszm_map.get("SmallAreaEmphasis", 0.0),
             "large_zone_emphasis": glszm_map.get("LargeAreaEmphasis", 0.0),
             "zone_size_non_uniformity": glszm_map.get("SizeZoneNonUniformity", 0.0),
             "all_features": glszm_map,
-            "visual_map_base64": "",
+            "visual_map_base64": glszm_visual,
         }
         result["ngtdm"] = {
             "coarseness": ngtdm_map.get("Coarseness", 0.0),
             "contrast": ngtdm_map.get("Contrast", 0.0),
             "busyness": ngtdm_map.get("Busyness", 0.0),
             "all_features": ngtdm_map,
-            "visual_map_base64": "",
+            "visual_map_base64": ngtdm_visual,
         }
 
     except Exception as e:
