@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 
 const modeButtonClass = (isActive) =>
@@ -174,6 +174,11 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
   const [histogramSeq, setHistogramSeq] = useState(defaultSeq);
   const [textureSeq, setTextureSeq] = useState(defaultSeq);
   const [textureTab, setTextureTab] = useState('glcm');
+  const [copilotInsetPx, setCopilotInsetPx] = useState(176);
+  const handleChatboxHeightChange = useCallback((height) => {
+    const nextInset = Math.max(160, height + 8);
+    setCopilotInsetPx((prev) => (prev === nextInset ? prev : nextInset));
+  }, []);
 
   // Derived data
   const morphologyRows = useMemo(() => buildMorphologyRows(bc?.morphology), [bc?.morphology]);
@@ -195,7 +200,10 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
 
   return (
     <>
-      <div className="flex-1 overflow-y-auto p-4 lg:p-6 pb-32 ai-analysis-placeholder-scroll">
+      <div
+        className="flex-1 overflow-y-auto p-4 lg:p-6 ai-analysis-placeholder-scroll"
+        style={{ paddingBottom: `calc(${copilotInsetPx}px + env(safe-area-inset-bottom))` }}
+      >
         <div className="max-w-[1600px] mx-auto w-full">
           <div className="flex flex-col md:flex-row justify-between items-start mb-6 gap-6">
             <div>
@@ -550,7 +558,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
         </div>
       </div>
 
-      <AiAnalysisCopilotAssistant />
+      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} />
     </>
   );
 }

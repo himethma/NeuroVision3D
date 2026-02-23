@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 
 const modeButtonClass = (isActive) =>
@@ -69,9 +70,18 @@ const doctorQuestions = [
 ];
 
 export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) {
+  const [copilotInsetPx, setCopilotInsetPx] = useState(176);
+  const handleChatboxHeightChange = useCallback((height) => {
+    const nextInset = Math.max(160, height + 8);
+    setCopilotInsetPx((prev) => (prev === nextInset ? prev : nextInset));
+  }, []);
+
   return (
     <>
-      <div className="flex-1 overflow-y-auto p-4 lg:p-6 pb-48 ai-analysis-placeholder-scroll">
+      <div
+        className="flex-1 overflow-y-auto p-4 lg:p-6 ai-analysis-placeholder-scroll"
+        style={{ paddingBottom: `calc(${copilotInsetPx}px + env(safe-area-inset-bottom))` }}
+      >
         <div className="max-w-[1600px] mx-auto w-full">
           <div className="flex flex-col md:flex-row justify-between items-start mb-8 gap-6">
             <div>
@@ -268,7 +278,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) 
         </div>
       </div>
 
-      <AiAnalysisCopilotAssistant />
+      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} />
     </>
   );
 }

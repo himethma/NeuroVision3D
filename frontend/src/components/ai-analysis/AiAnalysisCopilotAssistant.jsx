@@ -1,14 +1,36 @@
+import { useLayoutEffect, useRef } from 'react';
+
 const promptChips = [
   '"What does this mean for me?"',
   '"Explain the findings in simple words"',
   '"Is this treatable?"',
 ];
 
-export default function AiAnalysisCopilotAssistant() {
+export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange }) {
+  const overlayRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!onChatboxHeightChange || !overlayRef.current) return undefined;
+
+    const node = overlayRef.current;
+    const reportHeight = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      onChatboxHeightChange(height);
+    };
+
+    reportHeight();
+
+    if (typeof ResizeObserver === 'undefined') return undefined;
+
+    const observer = new ResizeObserver(reportHeight);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [onChatboxHeightChange]);
+
   return (
     <div className="absolute bottom-0 left-0 right-0 p-4 pointer-events-none z-40 transition-all duration-300">
       <div className="absolute inset-0 bg-gradient-to-t from-white via-white/95 to-transparent h-[140%] -top-[40%]" />
-      <div className="max-w-4xl mx-auto pointer-events-auto relative z-10">
+      <div className="max-w-4xl mx-auto pointer-events-auto relative z-10" ref={overlayRef}>
         <div className="flex justify-center gap-2 mb-4 flex-wrap">
           {promptChips.map((chip) => (
             <button
