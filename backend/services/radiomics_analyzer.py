@@ -455,7 +455,9 @@ async def run_radiomics_analysis(
         # --- 4. Heterogeneity (based on T1ce, fall back to first available) ---
         sessions[session_id]["message"] = "Evaluating heterogeneity..."
         sessions[session_id]["progress"] = 55
-        het_vol = volumes.get("t1ce") or next(iter(volumes.values()), None)
+        het_vol = volumes.get("t1ce")
+        if het_vol is None:
+            het_vol = next(iter(volumes.values()), None)
         heterogeneity = compute_heterogeneity(het_vol, mask_bool) if het_vol is not None else {
             "label": "unknown", "coefficient_of_variation": 0.0
         }
