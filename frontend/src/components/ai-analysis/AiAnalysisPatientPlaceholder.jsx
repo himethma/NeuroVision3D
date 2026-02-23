@@ -70,7 +70,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode }) 
   return (
     <>
       <div className="flex-1 overflow-y-auto p-4 lg:p-6 pb-48 ai-analysis-placeholder-scroll">
-        <div className="max-w-[1400px] mx-auto w-full">
+        <div className="max-w-[1600px] mx-auto w-full">
           <div className="flex flex-col md:flex-row justify-between items-start mb-8 gap-6">
             <div>
               <div className="flex items-center gap-2 mb-2">
