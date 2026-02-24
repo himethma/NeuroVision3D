@@ -1,12 +1,16 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 
-const promptChips = [
-  '"What does this mean for me?"',
-  '"Explain the findings in simple words"',
-  '"Is this treatable?"',
-];
+export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, analysisResult, viewMode }) {
+  const llm = analysisResult?.llm_analysis;
+  const llmOk = llm && !llm.error;
 
-export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange }) {
+  const suggestedQuestions = useMemo(() => {
+    if (!llmOk) return null;
+    const questions = viewMode === 'radiologist'
+      ? llm.suggested_radiologist_questions
+      : llm.suggested_patient_questions;
+    return questions?.length ? questions : null;
+  }, [llm, llmOk, viewMode]);
   const overlayRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -31,16 +35,18 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange }) {
     <div className="absolute bottom-0 left-0 right-0 p-4 pointer-events-none z-40 transition-all duration-300">
       <div className="absolute inset-0 bg-gradient-to-t from-white via-white/95 to-transparent h-[140%] -top-[40%]" />
       <div className="max-w-4xl mx-auto pointer-events-auto relative z-10" ref={overlayRef}>
-        <div className="flex justify-center gap-2 mb-4 flex-wrap">
-          {promptChips.map((chip) => (
-            <button
-              className="bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-full border border-slate-200 shadow-sm transition-colors"
-              key={chip}
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
+        {suggestedQuestions && (
+          <div className="flex justify-center gap-2 mb-4 flex-wrap">
+            {suggestedQuestions.map((q) => (
+              <button
+                className="bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-full border border-slate-200 shadow-sm transition-colors"
+                key={q}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="relative group">
           <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-400 rounded-xl blur opacity-20 group-hover:opacity-40 transition duration-500" />

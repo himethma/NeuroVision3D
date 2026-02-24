@@ -309,7 +309,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
         </div>
       </div>
 
-      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} />
+      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} analysisResult={analysisResult} viewMode={viewMode} />
     </>
   );
 }

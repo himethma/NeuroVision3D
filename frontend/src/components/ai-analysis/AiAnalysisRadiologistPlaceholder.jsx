@@ -586,7 +586,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
         </div>
       </div>
 
-      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} />
+      <AiAnalysisCopilotAssistant onChatboxHeightChange={handleChatboxHeightChange} analysisResult={analysisResult} viewMode={viewMode} />
     </>
   );
 }
