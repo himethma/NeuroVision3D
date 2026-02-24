@@ -145,10 +145,12 @@ async def call_vision_llm(
         Parsed JSON response from LLM
     """
     llm_config = config.get('llm', {})
-    api_key = os.getenv('LLM_API_KEY')
+    # Check config-provided key first (from custom mode), then env var
+    api_key = llm_config.get('api_key') or os.getenv('LLM_API_KEY')
+    requires_key = llm_config.get('requires_api_key', True)
 
-    if not api_key or api_key == 'your_api_key_here':
-        raise ValueError("LLM_API_KEY not configured. Please set it in .env file.")
+    if requires_key and (not api_key or api_key == 'your_api_key_here'):
+        raise ValueError("LLM_API_KEY not configured. Please set it in .env file or provide a custom API token.")
 
     base_url = llm_config.get('base_url', 'https://api.openai.com/v1')
     model = llm_config.get('model', 'gpt-4o')
@@ -173,13 +175,14 @@ async def call_vision_llm(
 
     messages = [{"role": "user", "content": content}]
 
+    headers = {"Content-Type": "application/json"}
+    if api_key and api_key != 'your_api_key_here':
+        headers["Authorization"] = f"Bearer {api_key}"
+
     async with httpx.AsyncClient(timeout=120.0) as client:
         response = await client.post(
             f"{base_url}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json"
-            },
+            headers=headers,
             json={
                 "model": model,
                 "messages": messages,

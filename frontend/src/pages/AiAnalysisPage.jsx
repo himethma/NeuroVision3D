@@ -14,7 +14,7 @@ import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatientPlaceholder from '../components/ai-analysis/AiAnalysisPatientPlaceholder';
 import AiAnalysisRadiologistPlaceholder from '../components/ai-analysis/AiAnalysisRadiologistPlaceholder';
 
-function HeaderTabs({ active, canSaveProject, onSaveProject }) {
+function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings }) {
   const navigate = useNavigate();
   return (
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
@@ -53,6 +53,13 @@ function HeaderTabs({ active, canSaveProject, onSaveProject }) {
 
       <div className="flex items-center gap-3">
         <button
+          className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
+          onClick={onOpenSettings}
+          title="AI Model Settings"
+        >
+          <span className="material-symbols-outlined text-[18px]">psychology</span>
+        </button>
+        <button
           className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
           onClick={onSaveProject}
           disabled={!canSaveProject}
@@ -70,7 +77,7 @@ function HeaderTabs({ active, canSaveProject, onSaveProject }) {
   );
 }
 
-export default function AiAnalysisPage() {
+export default function AiAnalysisPage({ isActive, onOpenSettings }) {
   const navigate = useNavigate();
   const {
     sessionId,
@@ -98,6 +105,7 @@ export default function AiAnalysisPage() {
         active="analysis"
         canSaveProject={canSaveProject}
         onSaveProject={downloadProject}
+        onOpenSettings={onOpenSettings}
       />
       <main className="flex-1 overflow-hidden relative">
         {!hasValidResult ? (

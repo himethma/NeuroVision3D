@@ -84,8 +84,9 @@ export const getOrthogonalSlices = async (sessionId, sliceIndices = null, modali
 
 
 // Analysis endpoints
-export const runAnalysis = async (sessionId) => {
-    return api.post(`/analyze/${sessionId}`);
+export const runAnalysis = async (sessionId, llmSettings = null) => {
+    const body = llmSettings ? { llm_settings: llmSettings } : {};
+    return api.post(`/analyze/${sessionId}`, body);
 };
 
 export const getAnalysisResult = async (sessionId) => {

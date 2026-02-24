@@ -6,9 +6,10 @@ FastAPI application for brain tumor segmentation and analysis
 import os
 import json
 import uuid
+import copy
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Literal
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
@@ -48,6 +49,30 @@ class AnalysisResult(BaseModel):
     session_id: str
     analysis: Optional[dict] = None
     error: Optional[str] = None
+
+
+class LlmSettingsRequest(BaseModel):
+    mode: Literal['standard', 'custom'] = 'standard'
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    apiToken: Optional[str] = None
+
+
+class AnalyzeRequest(BaseModel):
+    llm_settings: Optional[LlmSettingsRequest] = None
+
+
+# Provider base URL mapping for custom LLM mode
+PROVIDER_BASE_URLS = {
+    'openai': 'https://api.openai.com/v1',
+    'anthropic': 'https://api.anthropic.com/v1/',
+    'google_deepmind': 'https://generativelanguage.googleapis.com/v1beta/openai',
+    'xai': 'https://api.x.ai/v1',
+    'openrouter': 'https://openrouter.ai/api/v1',
+    'ollama': 'http://localhost:11434/v1',
+}
+
+PROVIDERS_REQUIRING_KEY = {'openai', 'anthropic', 'google_deepmind', 'xai', 'openrouter'}
 
 
 @asynccontextmanager
@@ -535,7 +560,7 @@ async def run_full_analysis_pipeline(session_id: str, sessions: dict, results_di
 
 
 @app.post("/api/analyze/{session_id}")
-async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
+async def run_analysis(session_id: str, background_tasks: BackgroundTasks, body: AnalyzeRequest = AnalyzeRequest()):
     """Run full analysis pipeline: radiomics + LLM clinical assessment"""
 
     if session_id not in sessions:
@@ -545,6 +570,25 @@ async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
     if session["status"] not in ["segmentation_complete", "analysis_complete", "complete"]:
         raise HTTPException(status_code=400, detail="Segmentation must be complete before analysis")
 
+    # Build effective config (deep copy so global config is never mutated)
+    effective_config = copy.deepcopy(config)
+
+    if body.llm_settings and body.llm_settings.mode == 'custom':
+        ls = body.llm_settings
+
+        if not ls.provider or ls.provider not in PROVIDER_BASE_URLS:
+            raise HTTPException(status_code=400, detail=f"Unsupported provider: {ls.provider}")
+        if not ls.model:
+            raise HTTPException(status_code=400, detail="Model is required for custom mode")
+        if ls.provider in PROVIDERS_REQUIRING_KEY and not (ls.apiToken or '').strip():
+            raise HTTPException(status_code=400, detail=f"API token required for provider: {ls.provider}")
+
+        effective_config['llm']['base_url'] = PROVIDER_BASE_URLS[ls.provider]
+        effective_config['llm']['model'] = ls.model
+        if ls.apiToken:
+            effective_config['llm']['api_key'] = ls.apiToken
+        effective_config['llm']['requires_api_key'] = ls.provider in PROVIDERS_REQUIRING_KEY
+
     sessions[session_id]["status"] = "analyzing"
     sessions[session_id]["message"] = "Running radiomics analysis..."
 
@@ -553,7 +597,7 @@ async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
         session_id,
         sessions,
         RESULTS_DIR,
-        config,
+        effective_config,
     )
 
     return {"session_id": session_id, "status": "analyzing", "message": "Analysis started"}

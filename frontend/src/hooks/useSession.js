@@ -12,6 +12,7 @@ import {
     saveProject,
     loadProject,
 } from '../services/api';
+import { DEFAULT_LLM_SETTINGS, LOCALSTORAGE_KEY } from '../config/llmProviders';
 
 export function useSession() {
     const [sessionId, setSessionId] = useState(null);
@@ -30,6 +31,29 @@ export function useSession() {
     const [validationDetails, setValidationDetails] = useState(null);
     const [reconstructionComplete, setReconstructionComplete] = useState(false);
     const [reconstructionUsed, setReconstructionUsed] = useState(false);
+
+    // LLM settings state (persisted in localStorage)
+    const [llmSettings, setLlmSettings] = useState(() => {
+        try {
+            const stored = localStorage.getItem(LOCALSTORAGE_KEY);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                return { ...DEFAULT_LLM_SETTINGS, ...parsed };
+            }
+        } catch (e) {
+            console.warn('Failed to load LLM settings from localStorage:', e);
+        }
+        return { ...DEFAULT_LLM_SETTINGS };
+    });
+
+    const updateLlmSettings = useCallback((newSettings) => {
+        setLlmSettings(newSettings);
+        try {
+            localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(newSettings));
+        } catch (e) {
+            console.warn('Failed to save LLM settings to localStorage:', e);
+        }
+    }, []);
 
     const pollingRef = useRef(null);
 
@@ -194,7 +218,7 @@ export function useSession() {
             setProgress(75);
             setMessage('Starting radiomics analysis...');
 
-            await runAnalysis(sid);
+            await runAnalysis(sid, llmSettings);
 
             pollStatus(sid, 'analysis_complete', async () => {
                 try {
@@ -212,7 +236,7 @@ export function useSession() {
             setStatus('error');
             setError(err.response?.data?.detail || err.message);
         }
-    }, [sessionId, pollStatus]);
+    }, [sessionId, pollStatus, llmSettings]);
 
     const refreshSlices = useCallback(async (sliceIndices, modality = 'flair', selectedClasses = null) => {
         if (!sessionId) return;
@@ -361,6 +385,8 @@ export function useSession() {
         validationDetails,
         reconstructionComplete,
         reconstructionUsed,
+        llmSettings,
+        updateLlmSettings,
         uploadFiles,
         startSegmentation,
         startAnalysis,

@@ -23,6 +23,11 @@ This directory stores source reference assets used to build temporary frontend p
   - Source HTML URL: `https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBJ7Eh1hcHBfY29tcGFuaW9uX2dlbmVyYXRlZF9maWxlcxpaCiVodG1sX2Q4OTBiOWNmNWVkNDRhY2ZiYTA5YjY5Mjk1ODE1NGEwEgsSBxDP79Of2BgYAZIBIwoKcHJvamVjdF9pZBIVQhM5MDk3MjM1MjMyMzQ5NzQ3OTYz&filename=&opi=89354086`
   - Source screenshot URL: `https://lh3.googleusercontent.com/aida/AOfcidVhnW1_ysmmpULyB2iB2zhbcVEKqiqQzQl-DX9pKksufLGzsShPUO8RT28KG8pFh9gpDU0qitrQVc99AUwVvdmQtV5cBW7IwCSrei_ynQs7Em1CQCZ-wf6oE0RXMOva-8H5y2KRPmU_TTHOZDqttmcg1uKCjXGYA9qBZOQ5gQBMX0a62vijxKaRXhtA23xiZb8ly4a-9_0IWCC8CsnbKGQRNSaOmT-mjaao5PX2iNp48aEKn1eF-4ML9vU`
 
+- AI Model Configuration Modal
+  - Screen ID: `6d79c187b93c40b3a7eab24feb26c3cb`
+  - HTML: `6d79c187b93c40b3a7eab24feb26c3cb.ai-model-configuration-modal.html`
+  - Screenshot: `6d79c187b93c40b3a7eab24feb26c3cb.ai-model-configuration-modal.png`
+
 ## Purpose
 
 These files are design-source references only. Runtime UI is implemented in React components under:
