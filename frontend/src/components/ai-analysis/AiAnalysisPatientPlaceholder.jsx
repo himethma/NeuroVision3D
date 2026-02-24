@@ -71,20 +71,6 @@ function buildQuickStats(bc, llm) {
   ];
 }
 
-const FALLBACK_NEXT_STEPS = [
-  'Schedule Neurosurgical Consultation',
-  'Arrange Functional MRI',
-  'Obtain Oncology Referral',
-];
-
-const FALLBACK_QUESTIONS = [
-  "Can you explain what 'Grade IV' means for my specific situation and treatment options?",
-  'Is the location in the frontal lobe accessible for surgery, and what are the risks?',
-  'What is the timeline for seeing a specialist and starting treatment?',
-  'Are there any activities I should avoid while waiting for treatment?',
-  'What are the potential side effects of the recommended surgery?',
-];
-
 export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, analysisResult }) {
   const bc = analysisResult?.backend_computations;
   const llm = analysisResult?.llm_analysis;
@@ -99,14 +85,14 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
     if (llmOk && llm.recommended_next_steps_patient?.length) {
       return llm.recommended_next_steps_patient;
     }
-    return FALLBACK_NEXT_STEPS;
+    return null;
   }, [llm, llmOk]);
 
   const doctorQuestions = useMemo(() => {
     if (llmOk && llm.suggested_patient_questions?.length) {
       return llm.suggested_patient_questions;
     }
-    return FALLBACK_QUESTIONS;
+    return null;
   }, [llm, llmOk]);
 
   const [copilotInsetPx, setCopilotInsetPx] = useState(176);
@@ -196,17 +182,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                         {llm.reports.layperson_summary}
                       </p>
                     ) : (
-                      <>
-                        <p className="text-lg text-slate-800 leading-relaxed font-normal">
-                          The MRI scan has identified a specific area of concern in the <strong>left frontal lobe</strong>{' '}
-                          of the brain.
-                        </p>
-                        <p className="text-slate-800 leading-relaxed mt-4 font-normal">
-                          Think of the brain like a house with different rooms for different functions. The scan shows a
-                          "localized growth" in the front-left room, which helps control movement and speech. This growth
-                          is roughly the size of a <strong>{bc?.morphology ? `walnut (${fmtDec(bc.morphology.max_diameter_mm / 10, 1)} cm)` : 'walnut'}</strong>.
-                        </p>
-                      </>
+                      <p className="text-lg text-slate-400 leading-relaxed font-normal">—</p>
                     )}
                     <div className="bg-slate-50 border border-slate-100 rounded-xl p-5 mt-6">
                       <h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">
@@ -288,14 +264,18 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                   </h3>
                 </div>
                 <div className="p-4">
-                  <ul className="space-y-3">
-                    {nextSteps.map((step) => (
-                      <li className="flex items-center gap-3" key={step}>
-                        <span className="material-symbols-outlined text-emerald-500 text-lg">check_circle</span>
-                        <span className="text-sm text-slate-700 font-medium">{step}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {nextSteps ? (
+                    <ul className="space-y-3">
+                      {nextSteps.map((step) => (
+                        <li className="flex items-center gap-3" key={step}>
+                          <span className="material-symbols-outlined text-emerald-500 text-lg">check_circle</span>
+                          <span className="text-sm text-slate-700 font-medium">{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-slate-400">—</p>
+                  )}
                 </div>
               </div>
 
@@ -305,19 +285,23 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                   Questions for your Doctor
                 </h3>
                 <div className="space-y-3">
-                  {doctorQuestions.map((question, index) => (
-                    <div
-                      className="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group"
-                      key={question}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">
-                          {index + 1}
-                        </span>
-                        <p className="text-sm text-slate-700">{question}</p>
+                  {doctorQuestions ? (
+                    doctorQuestions.map((question, index) => (
+                      <div
+                        className="p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all cursor-pointer group"
+                        key={question}
+                      >
+                        <div className="flex items-start gap-3">
+                          <span className="flex-none bg-blue-100 text-primary rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5">
+                            {index + 1}
+                          </span>
+                          <p className="text-sm text-slate-700">{question}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  ) : (
+                    <p className="text-sm text-slate-400">—</p>
+                  )}
                 </div>
               </div>
             </div>

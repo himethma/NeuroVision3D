@@ -23,17 +23,6 @@ const seqTabClass = (active) =>
 
 const SEQ_LABELS = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
 
-const FALLBACK_FINDINGS = [
-  { strong: 'Aggressive Growth:', detail: 'Rapid interval progression compared to prior imaging.' },
-  { strong: 'High Cellularity:', detail: 'Restricted diffusion confirmed on DWI/ADC maps.' },
-  { strong: 'Vascularity:', detail: 'Elevated rCBV indicating neo-angiogenesis.' },
-];
-const FALLBACK_STEPS = [
-  'Neurosurgical consultation',
-  'Functional MRI for motor strip mapping',
-  'Oncology referral (Temozolomide protocol)',
-];
-
 // ── Formatters ──────────────────────────────────────────
 function fmtComma(v) {
   if (v == null) return '—';
@@ -212,14 +201,14 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
         detail: f.detail,
       }));
     }
-    return FALLBACK_FINDINGS;
+    return null;
   }, [llm, llmOk]);
 
   const recommendedSteps = useMemo(() => {
     if (llmOk && llm.recommended_next_steps_radiologist?.length) {
       return llm.recommended_next_steps_radiologist;
     }
-    return FALLBACK_STEPS;
+    return null;
   }, [llm, llmOk]);
 
   const radiologySummary = llmOk && llm.reports?.radiology_summary
@@ -228,7 +217,7 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
 
   const massEffectBullets = llmOk && llm.reports?.mass_effect_description?.length
     ? llm.reports.mass_effect_description
-    : ['Mass effect present. Midline shift minimal (< 2mm).', 'Compression of ipsilateral lateral ventricle.'];
+    : null;
 
   return (
     <>
@@ -524,16 +513,20 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         <span className="material-symbols-outlined text-amber-500 text-base">warning</span>
                         Key Findings
                       </h4>
-                      <ul className="space-y-2 bg-amber-50/50 p-3 rounded border border-amber-100/50">
-                        {diagnosticFindings.map((finding) => (
-                          <li className="flex items-start gap-2 text-xs text-slate-800" key={finding.strong}>
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
-                            <span>
-                              <strong>{finding.strong}</strong> {finding.detail}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      {diagnosticFindings ? (
+                        <ul className="space-y-2 bg-amber-50/50 p-3 rounded border border-amber-100/50">
+                          {diagnosticFindings.map((finding) => (
+                            <li className="flex items-start gap-2 text-xs text-slate-800" key={finding.strong}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-1.5 shrink-0" />
+                              <span>
+                                <strong>{finding.strong}</strong> {finding.detail}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-400 bg-slate-50 p-3 rounded border border-slate-100">—</p>
+                      )}
                     </div>
 
                     <div>
@@ -541,12 +534,8 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         <span className="material-symbols-outlined text-primary text-base">description</span>
                         Radiology Summary
                       </h4>
-                      <p className="text-slate-600 leading-relaxed text-sm bg-slate-50 p-3 rounded border border-slate-100">
-                        {radiologySummary || (
-                          <><strong>Finding:</strong> 3.2cm Glioblastoma Multiforme in left frontal lobe. Heterogeneous
-                          enhancement on T1ce with central necrosis. Peritumoral edema visualized on FLAIR extending
-                          1.5cm beyond contrast margins.</>
-                        )}
+                      <p className={`leading-relaxed text-sm bg-slate-50 p-3 rounded border border-slate-100 ${radiologySummary ? 'text-slate-600' : 'text-slate-400'}`}>
+                        {radiologySummary || '—'}
                       </p>
                     </div>
 
@@ -555,14 +544,18 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         <span className="material-symbols-outlined text-amber-500 text-base">compress</span>
                         Mass Effect Description
                       </h4>
-                      <ul className="space-y-2">
-                        {massEffectBullets.map((bullet, i) => (
-                          <li key={i} className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0" />
-                            {bullet}
-                          </li>
-                        ))}
-                      </ul>
+                      {massEffectBullets ? (
+                        <ul className="space-y-2">
+                          {massEffectBullets.map((bullet, i) => (
+                            <li key={i} className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0" />
+                              {bullet}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-400 bg-slate-50 p-2 rounded border border-slate-100">—</p>
+                      )}
                     </div>
 
                     <div>
@@ -570,16 +563,20 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         <span className="material-symbols-outlined text-emerald-500 text-base">next_plan</span>
                         Recommended Next Steps
                       </h4>
-                      <ul className="space-y-2">
-                        {recommendedSteps.map((step) => (
-                          <li className="flex items-center gap-2 text-xs text-slate-600" key={step}>
-                            <span className="material-symbols-outlined text-sm text-slate-400">
-                              check_box_outline_blank
-                            </span>
-                            {step}
-                          </li>
-                        ))}
-                      </ul>
+                      {recommendedSteps ? (
+                        <ul className="space-y-2">
+                          {recommendedSteps.map((step) => (
+                            <li className="flex items-center gap-2 text-xs text-slate-600" key={step}>
+                              <span className="material-symbols-outlined text-sm text-slate-400">
+                                check_box_outline_blank
+                              </span>
+                              {step}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-400">—</p>
+                      )}
                     </div>
                   </div>
                 </div>
