@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
 
-export default function MriViewPage() {
+export default function MriViewPage({ isActive }) {
   const navigate = useNavigate();
   const {
     sessionId,
@@ -467,6 +467,7 @@ export default function MriViewPage() {
                   showHints={false}
                   fullHeight
                   onStateChange={setViewerState}
+                  isActive={isActive}
                 />
               </div>
             </div>

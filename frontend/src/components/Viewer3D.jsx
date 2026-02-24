@@ -138,7 +138,7 @@ void main() {
 // Volume rendering component
 function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClasses }) {
     const meshRef = useRef();
-    const { camera } = useThree();
+    const { camera, invalidate } = useThree();
 
     // Create 3D textures from volume data
     const { uniforms, textures } = useMemo(() => {
@@ -196,14 +196,14 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
             volumeSize: { value: new THREE.Vector3(width, height, depth) },
             brightness: { value: 0.0 },
             contrast: { value: 1.2 },
-            selectedClasses: { value: [false, !!selectedClasses[1], !!selectedClasses[2], !!selectedClasses[3]] }
+            selectedClasses: { value: [false, true, true, true] }
         };
 
         return {
             uniforms: shaderUniforms,
             textures: { volume: volTexture, mask: mskTexture }
         };
-    }, [volumeData, selectedModality, selectedClasses]);
+    }, [volumeData, selectedModality]);
 
     // Cleanup textures on unmount or when textures change
     useEffect(() => {
@@ -236,12 +236,13 @@ function VolumeRenderer({ volumeData, selectedModality, autoRotate, selectedClas
                 !!selectedClasses[2],
                 !!selectedClasses[3]
             ];
+            invalidate();
         }
-    }, [selectedClasses, uniforms]);
+    }, [selectedClasses, uniforms, invalidate]);
 
     if (!uniforms) return null;
 
-    const meshKey = `volume-${selectedModality}-${selectedClasses[1] ? 1 : 0}-${selectedClasses[2] ? 1 : 0}-${selectedClasses[3] ? 1 : 0}`;
+    const meshKey = `volume-${selectedModality}`;
 
     return (
         <mesh ref={meshRef} key={meshKey}>
@@ -287,7 +288,8 @@ const Viewer3D = forwardRef(function Viewer3D({
     showDetailControls = true,
     showHints = true,
     fullHeight = false,
-    onStateChange
+    onStateChange,
+    isActive = true
 }, ref) {
     const [autoRotate, setAutoRotate] = useState(true);
     const [volumeData, setVolumeData] = useState(null);
@@ -351,6 +353,7 @@ const Viewer3D = forwardRef(function Viewer3D({
     }, []);
 
     const hasData = volumeData !== null;
+    const frameloopMode = !isActive ? 'never' : autoRotate ? 'always' : 'demand';
 
     useEffect(() => {
         onStateChange?.({ autoRotate, hasData, loading, error });
@@ -468,6 +471,7 @@ const Viewer3D = forwardRef(function Viewer3D({
                         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
                         style={{ background: 'linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%)' }}
                         onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
+                        frameloop={frameloopMode}
                     >
                         <ambientLight intensity={0.5} />
                         <VolumeRenderer
