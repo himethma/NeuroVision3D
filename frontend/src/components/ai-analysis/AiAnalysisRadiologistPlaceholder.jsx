@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
+import { getGradeAndConfidence, formatTumorType } from './llmHelpers';
 
 const modeButtonClass = (isActive) =>
   `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${
@@ -22,13 +23,12 @@ const seqTabClass = (active) =>
 
 const SEQ_LABELS = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
 
-// LLM phase placeholders (kept static for now)
-const diagnosticFindings = [
+const FALLBACK_FINDINGS = [
   { strong: 'Aggressive Growth:', detail: 'Rapid interval progression compared to prior imaging.' },
   { strong: 'High Cellularity:', detail: 'Restricted diffusion confirmed on DWI/ADC maps.' },
   { strong: 'Vascularity:', detail: 'Elevated rCBV indicating neo-angiogenesis.' },
 ];
-const recommendedSteps = [
+const FALLBACK_STEPS = [
   'Neurosurgical consultation',
   'Functional MRI for motor strip mapping',
   'Oncology referral (Temozolomide protocol)',
@@ -168,6 +168,8 @@ function SeqTabs({ sequences, active, onChange }) {
 // ── Main component ──────────────────────────────────────
 export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode, analysisResult }) {
   const bc = analysisResult?.backend_computations;
+  const llm = analysisResult?.llm_analysis;
+  const llmOk = llm && !llm.error;
   const sequences = bc?.available_sequences || [];
   const defaultSeq = sequences.includes('t1ce') ? 't1ce' : sequences[0] || 't1ce';
 
@@ -197,6 +199,36 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
   const enhancementPct = ratios?.t1ce_enhancement_index != null
     ? Math.min(100, Math.round((ratios.t1ce_enhancement_index / 10) * 100))
     : 0;
+
+  // LLM-derived values
+  const { grade, confidence } = useMemo(() => getGradeAndConfidence(llm), [llm]);
+  const confPct = confidence != null ? Math.round(confidence * 100) : 0;
+  const confLabel = confidence != null ? `${(confidence * 100).toFixed(1)}%` : '—';
+
+  const diagnosticFindings = useMemo(() => {
+    if (llmOk && llm.reports?.key_findings?.length) {
+      return llm.reports.key_findings.map((f) => ({
+        strong: f.title + ':',
+        detail: f.detail,
+      }));
+    }
+    return FALLBACK_FINDINGS;
+  }, [llm, llmOk]);
+
+  const recommendedSteps = useMemo(() => {
+    if (llmOk && llm.recommended_next_steps_radiologist?.length) {
+      return llm.recommended_next_steps_radiologist;
+    }
+    return FALLBACK_STEPS;
+  }, [llm, llmOk]);
+
+  const radiologySummary = llmOk && llm.reports?.radiology_summary
+    ? llm.reports.radiology_summary
+    : null;
+
+  const massEffectBullets = llmOk && llm.reports?.mass_effect_description?.length
+    ? llm.reports.mass_effect_description
+    : ['Mass effect present. Midline shift minimal (< 2mm).', 'Compression of ipsilateral lateral ventricle.'];
 
   return (
     <>
@@ -250,41 +282,41 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                 <div className="p-4 space-y-3">
                   <div className="flex justify-between items-center pb-2 border-b border-slate-100">
                     <span className="text-slate-500 text-xs">Tumor Type</span>
-                    <span className="font-mono font-bold text-slate-900 text-xs">Glioma</span>
+                    <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '—'}</span>
                   </div>
                   <div className="pt-1">
                     <div className="flex justify-between text-sm mb-1">
                       <span className="text-slate-500">Predicted Grade</span>
-                      <span className="font-bold text-red-600">Grade IV (GBM)</span>
+                      <span className="font-bold text-red-600">{grade || '—'}</span>
                     </div>
                     <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                      <div className="bg-red-500 w-[92%] h-full rounded-full" />
+                      <div className="bg-red-500 h-full rounded-full" style={{ width: `${confPct}%` }} />
                     </div>
                     <div className="flex justify-between mt-1">
                       <span className="text-[10px] text-slate-400">Confidence</span>
-                      <span className="text-[10px] font-bold text-slate-600">98.4%</span>
+                      <span className="text-[10px] font-bold text-slate-600">{confLabel}</span>
                     </div>
                   </div>
                   <div className="border-t border-slate-100 pt-3 space-y-2">
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Hemisphere</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">Left</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.hemisphere || '—') : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Lobe</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">Frontal</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.lobe || '—') : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Depth</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">Subcortical</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.depth || '—') : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Cortical Inv.</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs text-red-500">Positive</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs text-red-500">{llmOk ? (llm.anatomical_context?.cortical_involvement || '—') : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Necrotic/Cystic</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">Present</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.anatomical_context?.necrotic_cystic_appearance || '—') : '—'}</span>
                     </div>
                     {/* ✅ Real: Heterogeneity from backend */}
                     <div className="flex justify-between items-center">
@@ -293,11 +325,11 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Prox. to Ventricles</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">12mm</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center border-t border-slate-100 pt-2 mt-2">
                       <span className="text-slate-500 text-xs font-medium">Midline Shift</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">1.2 mm</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk && llm.anatomical_context?.midline_shift_mm != null ? `${llm.anatomical_context.midline_shift_mm} mm` : '—'}</span>
                     </div>
                   </div>
                 </div>
@@ -312,13 +344,12 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                 <div className="p-4 grid grid-cols-2 gap-4">
                   <div className="text-center">
                     <span className="block text-slate-500 text-[10px] mb-1">Risk Score</span>
-                    <span className="block text-rose-600 font-bold text-xl">High</span>
-                    <span className="block text-slate-400 text-[10px] mt-0.5">Tier 3</span>
+                    <span className="block text-rose-600 font-bold text-xl capitalize">{llmOk ? (llm.prognostic_markers?.risk_score || '—') : '—'}</span>
+                    <span className="block text-slate-400 text-[10px] mt-0.5">{llmOk ? (llm.prognostic_markers?.risk_tier || '') : ''}</span>
                   </div>
                   <div className="text-center border-l border-slate-100">
                     <span className="block text-slate-500 text-[10px] mb-1">Survival Est.</span>
-                    <span className="block text-slate-800 font-bold text-xl">12-15</span>
-                    <span className="block text-slate-400 text-[10px] mt-0.5">Months</span>
+                    <span className="block text-slate-800 font-bold text-xl">{llmOk ? (llm.prognostic_markers?.survival_estimate || '—') : '—'}</span>
                   </div>
                 </div>
               </div>
@@ -511,9 +542,11 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         Radiology Summary
                       </h4>
                       <p className="text-slate-600 leading-relaxed text-sm bg-slate-50 p-3 rounded border border-slate-100">
-                        <strong>Finding:</strong> 3.2cm Glioblastoma Multiforme in left frontal lobe. Heterogeneous
-                        enhancement on T1ce with central necrosis. Peritumoral edema visualized on FLAIR extending
-                        1.5cm beyond contrast margins.
+                        {radiologySummary || (
+                          <><strong>Finding:</strong> 3.2cm Glioblastoma Multiforme in left frontal lobe. Heterogeneous
+                          enhancement on T1ce with central necrosis. Peritumoral edema visualized on FLAIR extending
+                          1.5cm beyond contrast margins.</>
+                        )}
                       </p>
                     </div>
 
@@ -523,14 +556,12 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                         Mass Effect Description
                       </h4>
                       <ul className="space-y-2">
-                        <li className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0" />
-                          Mass effect present. Midline shift minimal (&lt; 2mm).
-                        </li>
-                        <li className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0" />
-                          Compression of ipsilateral lateral ventricle.
-                        </li>
+                        {massEffectBullets.map((bullet, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 p-2 rounded border border-slate-100">
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 mt-1.5 shrink-0" />
+                            {bullet}
+                          </li>
+                        ))}
                       </ul>
                     </div>
 

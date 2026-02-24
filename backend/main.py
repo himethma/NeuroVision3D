@@ -4,6 +4,7 @@ FastAPI application for brain tumor segmentation and analysis
 """
 
 import os
+import json
 import uuid
 import shutil
 from pathlib import Path
@@ -492,10 +493,50 @@ async def get_orthogonal_slices(
 
 # ==================== ANALYSIS ENDPOINTS ====================
 
+async def run_full_analysis_pipeline(session_id: str, sessions: dict, results_dir: Path, config: dict):
+    """Run radiomics analysis, then LLM clinical assessment, merge results."""
+    from services.radiomics_analyzer import run_radiomics_analysis
+    from services.llm_analyzer import run_llm_analysis
+
+    # ── Phase 1: Radiomics (existing, unchanged) ──
+    await run_radiomics_analysis(session_id, sessions, results_dir)
+
+    payload = sessions[session_id].get("analysis_result")
+    if not payload or payload.get("schema_version") != "backend_radiomics_v1":
+        return  # radiomics failed — error already set by run_radiomics_analysis
+
+    # ── Phase 2: LLM Clinical Assessment ──
+    try:
+        sessions[session_id]["status"] = "analyzing"
+        sessions[session_id]["message"] = "Running AI clinical assessment..."
+        sessions[session_id]["progress"] = 70
+
+        llm_result = await run_llm_analysis(
+            session_id, sessions, results_dir, config,
+            radiomics_data=payload["backend_computations"]
+        )
+        payload["llm_analysis"] = llm_result
+
+    except Exception as e:
+        import traceback
+        print(f"LLM analysis error (non-fatal): {traceback.format_exc()}")
+        payload["llm_analysis"] = {"error": str(e), "available": False}
+
+    # ── Persist merged result ──
+    session_results = results_dir / session_id
+    session_results.mkdir(parents=True, exist_ok=True)
+    with open(session_results / "analysis_result.json", "w") as f:
+        json.dump(payload, f, indent=2)
+
+    sessions[session_id]["analysis_result"] = payload
+    sessions[session_id]["status"] = "analysis_complete"
+    sessions[session_id]["message"] = "Analysis complete!"
+    sessions[session_id]["progress"] = 100
+
+
 @app.post("/api/analyze/{session_id}")
 async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
-    """Run backend radiomics analysis on segmented tumor"""
-    from services.radiomics_analyzer import run_radiomics_analysis
+    """Run full analysis pipeline: radiomics + LLM clinical assessment"""
 
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -507,15 +548,15 @@ async def run_analysis(session_id: str, background_tasks: BackgroundTasks):
     sessions[session_id]["status"] = "analyzing"
     sessions[session_id]["message"] = "Running radiomics analysis..."
 
-    # Run radiomics analysis in background
     background_tasks.add_task(
-        run_radiomics_analysis,
+        run_full_analysis_pipeline,
         session_id,
         sessions,
         RESULTS_DIR,
+        config,
     )
 
-    return {"session_id": session_id, "status": "analyzing", "message": "Radiomics analysis started"}
+    return {"session_id": session_id, "status": "analyzing", "message": "Analysis started"}
 
 
 @app.get("/api/analyze/{session_id}/result")

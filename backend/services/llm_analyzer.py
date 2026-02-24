@@ -1,6 +1,6 @@
 """
 LLM Analyzer Service
-Sends tumor slices to visual LLM for analysis
+Sends tumor slices + radiomics context to a vision LLM for clinical assessment.
 """
 
 import os
@@ -12,98 +12,152 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Expected JSON output structure template
+# ── Expected JSON output structure ────────────────────────────────────────
 OUTPUT_STRUCTURE = {
-    "visual_summary": {
-        "tumor_location": {
-            "hemisphere": "left | right | midline | unclear",
-            "lobe": ["frontal", "temporal"],
-            "depth": "superficial | deep | mixed"
-        },
-        "shape_and_boundaries": {
-            "shape": "regular | irregular"
-        },
-        "internal_appearance": {
-            "heterogeneity": "homogeneous | heterogeneous",
-            "necrotic_or_cystic_appearance": True
+    "tumor_classification": {
+        "tumor_type": "glioma | meningioma | pituitary_adenoma | metastasis | other",
+        "type_specific": {
+            "glioma":            {"predicted_grade": "Grade I | Grade II | Grade III | Grade IV", "confidence_score": 0.0},
+            "meningioma":        {"predicted_grade": "Grade I | Grade II | Grade III", "confidence_score": 0.0},
+            "pituitary_adenoma": {"functional_status": "functional | non-functional", "confidence_score": 0.0},
+            "metastasis":        {"primary_site": "lung | breast | melanoma | unknown", "number_of_lesions": 1, "size_of_largest_lesion_mm": 0.0, "confidence_score": 0.0}
         }
     },
+    "tumor_location": {
+        "hemisphere": "left | right | midline | bilateral",
+        "lobe": "frontal | temporal | parietal | occipital | cerebellum | brainstem | other",
+        "depth": "cortical | subcortical | deep | periventricular"
+    },
     "anatomical_context": {
-        "proximity_to_ventricles": "near | far | unclear",
-        "cortical_involvement": True,
-        "midline_effect": "none | mild | noticeable | unclear",
-        "mass_effect_description": "string"
+        "cortical_involvement": "positive | negative | indeterminate",
+        "necrotic_cystic_appearance": "present | absent | indeterminate",
+        "proximity_to_ventricles_mm": 0.0,
+        "midline_shift_mm": 0.0
     },
-    "generated_report": {
-        "radiology_style_summary": "string",
-        "bullet_findings": ["string", "string"]
+    "prognostic_markers": {
+        "risk_score": "low | moderate | high",
+        "risk_tier": "Tier 1 | Tier 2 | Tier 3",
+        "survival_estimate": "12-15 months"
     },
-    "layperson_explanation": {
-        "enabled": True,
-        "summary": "string"
+    "reports": {
+        "key_findings": [
+            {"title": "Finding Title", "detail": "One-sentence explanation."}
+        ],
+        "mass_effect_description": ["string"],
+        "radiology_summary": "string",
+        "layperson_summary": "string"
     },
-    "confidence_and_uncertainty": {
-        "overall_confidence": "low | medium | high",
-        "uncertainty_reasons": ["limited slices", "low contrast", "missing metadata"]
-    },
-    "recommended_next_steps_for_the_tumor": ["string", "string"]
+    "recommended_next_steps_patient": ["string"],
+    "recommended_next_steps_radiologist": ["string"],
+    "suggested_patient_questions": ["string", "string", "string"],
+    "suggested_radiologist_questions": ["string", "string", "string"]
 }
 
 
-def build_analysis_prompt() -> str:
-    """Build the prompt for LLM analysis"""
+def _strip_radiomics_for_prompt(radiomics_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove base64 images and large arrays from radiomics data to save prompt tokens."""
+    stripped = {}
+
+    if "available_sequences" in radiomics_data:
+        stripped["available_sequences"] = radiomics_data["available_sequences"]
+
+    if "morphology" in radiomics_data:
+        stripped["morphology"] = radiomics_data["morphology"]
+
+    if "heterogeneity" in radiomics_data:
+        stripped["heterogeneity"] = radiomics_data["heterogeneity"]
+
+    if "intensity_by_sequence" in radiomics_data:
+        stripped["intensity_by_sequence"] = radiomics_data["intensity_by_sequence"]
+
+    if "ratios" in radiomics_data:
+        stripped["ratios"] = {
+            k: v for k, v in radiomics_data["ratios"].items()
+            if not k.endswith("_base64")
+        }
+
+    return stripped
+
+
+def build_analysis_prompt(radiomics_context: Dict[str, Any] = None) -> str:
+    """Build the prompt for LLM analysis, optionally including radiomics data."""
+
+    radiomics_section = ""
+    if radiomics_context:
+        radiomics_json = json.dumps(radiomics_context, indent=2, default=str)
+        radiomics_section = f"""
+
+QUANTITATIVE RADIOMICS DATA (computed from the segmentation mask):
+```json
+{radiomics_json}
+```
+Use the quantitative data above to support your classifications. Reference actual volume, diameter,
+enhancement index, heterogeneity, and intensity statistics where relevant.
+"""
+
     return f"""You are an expert neuroradiologist AI assistant analyzing brain tumor MRI segmentation results.
 
-You are being shown three orthogonal slices (axial, coronal, and sagittal) through a brain tumor. 
+You are being shown three orthogonal slices (axial, coronal, and sagittal) through a brain tumor.
 The tumor regions are color-coded:
 - RED: Necrotic/Core tumor tissue
 - GREEN: Peritumoral edema
 - YELLOW: Enhancing tumor (contrast-enhancing region)
-
-Analyze these images and provide a detailed assessment in the following JSON format:
+{radiomics_section}
+Analyze these images and provide a detailed clinical assessment in the following JSON format:
 
 ```json
 {json.dumps(OUTPUT_STRUCTURE, indent=2)}
 ```
 
-IMPORTANT INSTRUCTIONS:
-1. Analyze the tumor location, size, and characteristics based on the visible segmentation
-2. Provide both a professional radiology-style summary AND a layperson-friendly explanation
-3. Be honest about uncertainty - if something is unclear from the images, say so
-4. Suggest appropriate next steps based on the findings
-5. Return ONLY valid JSON matching the structure above - no additional text
+CRITICAL INSTRUCTIONS:
+1. For tumor_classification: choose ONE tumor_type, then ONLY populate the matching sub-key inside
+   type_specific. Leave the other type_specific entries empty or omit them entirely.
+   confidence_score is a float between 0.0 and 1.0.
+2. For key_findings: provide EXACTLY 3 findings, each with a short bold-worthy "title" and a
+   one-sentence "detail".
+3. For mass_effect_description: provide 1-3 bullet strings.
+4. For recommended_next_steps_patient: provide 3 actionable steps appropriate for a patient/layperson.
+5. For recommended_next_steps_radiologist: provide 3 actionable steps appropriate for a radiologist.
+6. For suggested_patient_questions: provide EXACTLY 3 follow-up questions a patient could ask an AI chatbot.
+7. For suggested_radiologist_questions: provide EXACTLY 3 follow-up questions a radiologist could ask an AI chatbot.
+8. survival_estimate is a human-readable string like "12-15 months" or "24+ months".
+9. proximity_to_ventricles_mm and midline_shift_mm are numeric estimates in millimetres.
+10. Be honest about uncertainty — if something is unclear from the images, indicate "indeterminate".
+11. Return ONLY valid JSON matching the structure above — no markdown fences, no additional text.
 
 Analyze the provided brain tumor segmentation images now."""
 
 
 async def call_vision_llm(
-    images: List[Dict[str, str]], 
-    config: Dict[str, Any]
+    images: List[Dict[str, str]],
+    config: Dict[str, Any],
+    radiomics_context: Dict[str, Any] = None
 ) -> Dict[str, Any]:
     """
-    Call OpenAI-compatible vision LLM API
-    
+    Call OpenAI-compatible vision LLM API.
+
     Args:
         images: List of dicts with 'plane' and 'image' (base64) keys
         config: LLM configuration
-        
+        radiomics_context: Stripped radiomics data to embed in the prompt
+
     Returns:
         Parsed JSON response from LLM
     """
     llm_config = config.get('llm', {})
     api_key = os.getenv('LLM_API_KEY')
-    
+
     if not api_key or api_key == 'your_api_key_here':
         raise ValueError("LLM_API_KEY not configured. Please set it in .env file.")
-    
+
     base_url = llm_config.get('base_url', 'https://api.openai.com/v1')
     model = llm_config.get('model', 'gpt-4o')
-    max_tokens = llm_config.get('max_tokens', 2000)
+    max_tokens = llm_config.get('max_tokens', 4000)
     temperature = llm_config.get('temperature', 0.3)
-    
+
     # Build message content with images
-    content = [{"type": "text", "text": build_analysis_prompt()}]
-    
+    content = [{"type": "text", "text": build_analysis_prompt(radiomics_context)}]
+
     for img_data in images:
         content.append({
             "type": "text",
@@ -113,12 +167,12 @@ async def call_vision_llm(
             "type": "image_url",
             "image_url": {
                 "url": f"data:image/png;base64,{img_data['image']}",
-                "detail": "high"
+                "detail": "auto"
             }
         })
-    
+
     messages = [{"role": "user", "content": content}]
-    
+
     async with httpx.AsyncClient(timeout=120.0) as client:
         response = await client.post(
             f"{base_url}/chat/completions",
@@ -133,31 +187,29 @@ async def call_vision_llm(
                 "temperature": temperature
             }
         )
-        
+
         if response.status_code != 200:
             error_detail = response.text
             raise Exception(f"LLM API error ({response.status_code}): {error_detail}")
-        
+
         result = response.json()
-        
+
     # Extract and parse the response
     assistant_message = result['choices'][0]['message']['content']
-    
+
     # Try to extract JSON from the response
     try:
-        # Try to find JSON in the response
         json_start = assistant_message.find('{')
         json_end = assistant_message.rfind('}') + 1
-        
+
         if json_start != -1 and json_end > json_start:
             json_str = assistant_message[json_start:json_end]
             parsed = json.loads(json_str)
             return parsed
         else:
             raise ValueError("No JSON found in response")
-            
+
     except json.JSONDecodeError as e:
-        # Return raw response if JSON parsing fails
         return {
             "error": "Failed to parse LLM response as JSON",
             "raw_response": assistant_message,
@@ -165,51 +217,47 @@ async def call_vision_llm(
         }
 
 
-async def run_llm_analysis_task(
+async def run_llm_analysis(
     session_id: str,
     sessions: dict,
     results_dir: Path,
-    config: Dict[str, Any]
-):
+    config: Dict[str, Any],
+    radiomics_data: Dict[str, Any]
+) -> Dict[str, Any]:
     """
-    Background task to run LLM analysis on tumor segmentation
-    
+    Run LLM analysis on tumor segmentation slices with radiomics context.
+
+    Called by the orchestrator in main.py — does NOT set session status
+    or save to disk (the caller handles that).
+
     Args:
         session_id: Session identifier
         sessions: Session storage dictionary
         results_dir: Directory for results
         config: Configuration dictionary
+        radiomics_data: The backend_computations dict from radiomics analysis
+
+    Returns:
+        Parsed LLM result dict
     """
-    try:
-        from services.visualization import get_tumor_slices_for_llm
-        
-        sessions[session_id]["message"] = "Extracting tumor slices for analysis..."
-        sessions[session_id]["progress"] = 20
-        
-        # Get tumor slices
-        images = await get_tumor_slices_for_llm(session_id, sessions, results_dir)
-        
-        sessions[session_id]["message"] = "Sending to LLM for analysis..."
-        sessions[session_id]["progress"] = 40
-        
-        # Call LLM
-        analysis_result = await call_vision_llm(images, config)
-        
-        sessions[session_id]["message"] = "Analysis complete!"
-        sessions[session_id]["progress"] = 100
-        sessions[session_id]["status"] = "analysis_complete"
-        sessions[session_id]["analysis_result"] = analysis_result
-        
-        # Save analysis result to file
-        session_results = results_dir / session_id
-        session_results.mkdir(parents=True, exist_ok=True)
-        
-        with open(session_results / "analysis_result.json", "w") as f:
-            json.dump(analysis_result, f, indent=2)
-        
-    except Exception as e:
-        sessions[session_id]["status"] = "error"
-        sessions[session_id]["message"] = f"LLM analysis failed: {str(e)}"
-        sessions[session_id]["progress"] = 0
-        import traceback
-        print(f"LLM analysis error: {traceback.format_exc()}")
+    from services.visualization import get_tumor_slices_for_llm
+
+    sessions[session_id]["message"] = "Extracting tumor slices for AI assessment..."
+    sessions[session_id]["progress"] = 72
+
+    # Get tumor slices (3 orthogonal views)
+    images = await get_tumor_slices_for_llm(session_id, sessions, results_dir)
+
+    sessions[session_id]["message"] = "Sending to AI for clinical assessment..."
+    sessions[session_id]["progress"] = 78
+
+    # Strip large fields from radiomics to save prompt tokens
+    stripped_context = _strip_radiomics_for_prompt(radiomics_data)
+
+    # Call LLM
+    llm_result = await call_vision_llm(images, config, radiomics_context=stripped_context)
+
+    sessions[session_id]["message"] = "AI clinical assessment complete."
+    sessions[session_id]["progress"] = 95
+
+    return llm_result

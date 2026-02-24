@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
+import { getGradeAndConfidence, formatTumorType } from './llmHelpers';
 
 const modeButtonClass = (isActive) =>
   `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${
@@ -17,9 +18,11 @@ function fmtDec(v, d = 1) {
   return Number(v).toFixed(d);
 }
 
-function buildQuickStats(bc) {
+function buildQuickStats(bc, llm) {
   const morph = bc?.morphology;
   const het = bc?.heterogeneity;
+  const { grade, confidence } = getGradeAndConfidence(llm);
+  const llmOk = llm && !llm.error;
   return [
     {
       label: 'Volume',
@@ -46,35 +49,35 @@ function buildQuickStats(bc) {
       label: 'Tumor Type',
       icon: 'category',
       iconClass: 'my-2 p-2 bg-amber-50 text-amber-600 rounded-full',
-      value: 'Glioma',
-      unit: 'Likely Classification',
+      value: llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '—',
+      unit: 'AI Classification',
     },
     {
       label: 'Predicted Grade',
       icon: 'warning',
       iconClass: 'my-2 p-2 bg-rose-50 text-rose-600 rounded-full',
-      value: 'Grade IV',
+      value: grade || '—',
       valueClass: 'text-xl font-bold text-rose-600',
-      unit: 'High Risk',
+      unit: grade ? 'AI Assessment' : '—',
     },
     {
       label: 'AI Confidence',
       icon: 'verified',
       iconClass: 'my-2 p-2 bg-emerald-50 text-emerald-600 rounded-full',
-      value: '98.4%',
+      value: confidence != null ? `${(confidence * 100).toFixed(1)}%` : '—',
       valueClass: 'text-xl font-bold text-emerald-600',
       unit: 'Accuracy',
     },
   ];
 }
 
-const nextSteps = [
+const FALLBACK_NEXT_STEPS = [
   'Schedule Neurosurgical Consultation',
   'Arrange Functional MRI',
   'Obtain Oncology Referral',
 ];
 
-const doctorQuestions = [
+const FALLBACK_QUESTIONS = [
   "Can you explain what 'Grade IV' means for my specific situation and treatment options?",
   'Is the location in the frontal lobe accessible for surgery, and what are the risks?',
   'What is the timeline for seeing a specialist and starting treatment?',
@@ -84,7 +87,27 @@ const doctorQuestions = [
 
 export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, analysisResult }) {
   const bc = analysisResult?.backend_computations;
-  const quickStats = useMemo(() => buildQuickStats(bc), [bc]);
+  const llm = analysisResult?.llm_analysis;
+  const llmOk = llm && !llm.error;
+
+  const quickStats = useMemo(() => buildQuickStats(bc, llm), [bc, llm]);
+
+  const { confidence } = useMemo(() => getGradeAndConfidence(llm), [llm]);
+  const confPct = confidence != null ? (confidence * 100).toFixed(1) : null;
+
+  const nextSteps = useMemo(() => {
+    if (llmOk && llm.recommended_next_steps_patient?.length) {
+      return llm.recommended_next_steps_patient;
+    }
+    return FALLBACK_NEXT_STEPS;
+  }, [llm, llmOk]);
+
+  const doctorQuestions = useMemo(() => {
+    if (llmOk && llm.suggested_patient_questions?.length) {
+      return llm.suggested_patient_questions;
+    }
+    return FALLBACK_QUESTIONS;
+  }, [llm, llmOk]);
 
   const [copilotInsetPx, setCopilotInsetPx] = useState(176);
   const handleChatboxHeightChange = useCallback((height) => {
@@ -168,15 +191,23 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                 </div>
                 <div className="p-6 md:p-8 space-y-6">
                   <div className="prose prose-slate max-w-none">
-                    <p className="text-lg text-slate-800 leading-relaxed font-normal">
-                      The MRI scan has identified a specific area of concern in the <strong>left frontal lobe</strong>{' '}
-                      of the brain.
-                    </p>
-                    <p className="text-slate-800 leading-relaxed mt-4 font-normal">
-                      Think of the brain like a house with different rooms for different functions. The scan shows a
-                      "localized growth" in the front-left room, which helps control movement and speech. This growth
-                      is roughly the size of a <strong>{bc?.morphology ? `walnut (${fmtDec(bc.morphology.max_diameter_mm / 10, 1)} cm)` : 'walnut'}</strong>.
-                    </p>
+                    {llmOk && llm.reports?.layperson_summary ? (
+                      <p className="text-lg text-slate-800 leading-relaxed font-normal">
+                        {llm.reports.layperson_summary}
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-lg text-slate-800 leading-relaxed font-normal">
+                          The MRI scan has identified a specific area of concern in the <strong>left frontal lobe</strong>{' '}
+                          of the brain.
+                        </p>
+                        <p className="text-slate-800 leading-relaxed mt-4 font-normal">
+                          Think of the brain like a house with different rooms for different functions. The scan shows a
+                          "localized growth" in the front-left room, which helps control movement and speech. This growth
+                          is roughly the size of a <strong>{bc?.morphology ? `walnut (${fmtDec(bc.morphology.max_diameter_mm / 10, 1)} cm)` : 'walnut'}</strong>.
+                        </p>
+                      </>
+                    )}
                     <div className="bg-slate-50 border border-slate-100 rounded-xl p-5 mt-6">
                       <h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">
                         <span className="material-symbols-outlined text-slate-400">help</span>
@@ -187,9 +218,9 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                       </p>
                       <div className="flex items-center gap-4">
                         <div className="flex-1 h-3 bg-slate-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-emerald-500 w-[98.4%] rounded-full" />
+                          <div className="h-full bg-emerald-500 rounded-full" style={{ width: confPct ? `${confPct}%` : '0%' }} />
                         </div>
-                        <span className="text-sm font-bold text-emerald-600">98.4% Certainty</span>
+                        <span className="text-sm font-bold text-emerald-600">{confPct ? `${confPct}% Certainty` : '— Certainty'}</span>
                       </div>
                     </div>
                   </div>
@@ -206,14 +237,14 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Precise Location</p>
-                        <p className="text-sm font-bold text-slate-800">Left Hemisphere, Frontal Lobe</p>
+                        <p className="text-sm font-bold text-slate-800">{llmOk && llm.tumor_location ? `${llm.tumor_location.hemisphere || '—'} Hemisphere, ${llm.tumor_location.lobe || '—'} Lobe` : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">location_on</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Depth</p>
-                        <p className="text-sm font-bold text-slate-800">Subcortical</p>
+                        <p className="text-sm font-bold text-slate-800">{llmOk ? (llm.tumor_location?.depth || '—') : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">layers</span>
                     </div>
@@ -222,7 +253,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Brain Shift</p>
-                        <p className="text-sm font-bold text-slate-800">1.2 mm</p>
+                        <p className="text-sm font-bold text-slate-800">{llmOk && llm.anatomical_context?.midline_shift_mm != null ? `${llm.anatomical_context.midline_shift_mm} mm` : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">compare_arrows</span>
                     </div>
@@ -241,7 +272,7 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                           Proximity to Key Structures (Ventricles)
                         </p>
                       </div>
-                      <span className="text-sm font-bold text-amber-900">12 mm</span>
+                      <span className="text-sm font-bold text-amber-900">{llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '—'}</span>
                     </div>
                   </div>
                 </div>
