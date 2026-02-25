@@ -3,22 +3,19 @@ import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 import { getGradeAndConfidence, formatTumorType } from './llmHelpers';
 
 const modeButtonClass = (isActive) =>
-  `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${
-    isActive
-      ? 'bg-white text-primary font-bold shadow-sm border border-slate-200/50'
-      : 'text-slate-500 hover:text-slate-900 border border-transparent'
+  `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${isActive
+    ? 'bg-white text-primary font-bold shadow-sm border border-slate-200/50'
+    : 'text-slate-500 hover:text-slate-900 border border-transparent'
   }`;
 
 const textureFamilies = ['glcm', 'glrlm', 'glszm', 'ngtdm'];
 
 const textureTabClass = (active) =>
-  `px-2 py-1 text-[10px] font-bold transition-colors border-b-2 ${
-    active ? 'border-primary text-primary' : 'text-slate-500 hover:text-primary border-transparent'
+  `px-2 py-1 text-[10px] font-bold transition-colors border-b-2 ${active ? 'border-primary text-primary' : 'text-slate-500 hover:text-primary border-transparent'
   }`;
 
 const seqTabClass = (active) =>
-  `px-2 py-0.5 text-xs font-medium rounded transition-colors ${
-    active ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'
+  `px-2 py-0.5 text-xs font-medium rounded transition-colors ${active ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'
   }`;
 
 const SEQ_LABELS = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
@@ -31,6 +28,11 @@ function fmtComma(v) {
 function fmtDec(v, d = 2) {
   if (v == null) return '—';
   return Number(v).toFixed(d);
+}
+
+function capitalize(str) {
+  if (!str) return '—';
+  return String(str).charAt(0).toUpperCase() + String(str).slice(1);
 }
 
 // ── Morphology rows from real data ──────────────────────
@@ -289,23 +291,23 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                   <div className="border-t border-slate-100 pt-3 space-y-2">
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Hemisphere</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.hemisphere || '—') : '—'}</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? capitalize(llm.tumor_location?.hemisphere) : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Lobe</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.lobe || '—') : '—'}</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? capitalize(llm.tumor_location?.lobe) : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Depth</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.tumor_location?.depth || '—') : '—'}</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? capitalize(llm.tumor_location?.depth) : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Cortical Inv.</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs text-red-500">{llmOk ? (llm.anatomical_context?.cortical_involvement || '—') : '—'}</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs text-red-500">{llmOk ? capitalize(llm.anatomical_context?.cortical_involvement) : '—'}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-slate-500 text-xs">Necrotic/Cystic</span>
-                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? (llm.anatomical_context?.necrotic_cystic_appearance || '—') : '—'}</span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">{llmOk ? capitalize(llm.anatomical_context?.necrotic_cystic_appearance) : '—'}</span>
                     </div>
                     {/* ✅ Real: Heterogeneity from backend */}
                     <div className="flex justify-between items-center">
@@ -467,11 +469,10 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                     <div className="absolute bottom-2 left-0 right-0 text-center">
                       {ratios?.mismatch_present != null && (
                         <span
-                          className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                            ratios.mismatch_present
+                          className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ratios.mismatch_present
                               ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
                               : 'text-slate-500 bg-slate-50 border-slate-200'
-                          }`}
+                            }`}
                         >
                           Mismatch: {ratios.mismatch_present ? 'Present' : 'Absent'}
                         </span>

@@ -3,10 +3,9 @@ import AiAnalysisCopilotAssistant from './AiAnalysisCopilotAssistant';
 import { getGradeAndConfidence, formatTumorType } from './llmHelpers';
 
 const modeButtonClass = (isActive) =>
-  `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${
-    isActive
-      ? 'bg-white text-primary font-bold shadow-sm border border-slate-200/50'
-      : 'text-slate-500 hover:text-slate-900 border border-transparent'
+  `flex cursor-pointer h-full items-center justify-center overflow-hidden rounded px-3 text-xs font-medium transition-colors ${isActive
+    ? 'bg-white text-primary font-bold shadow-sm border border-slate-200/50'
+    : 'text-slate-500 hover:text-slate-900 border border-transparent'
   }`;
 
 function fmtComma(v) {
@@ -16,6 +15,11 @@ function fmtComma(v) {
 function fmtDec(v, d = 1) {
   if (v == null) return '—';
   return Number(v).toFixed(d);
+}
+
+function capitalize(str) {
+  if (!str) return '—';
+  return String(str).charAt(0).toUpperCase() + String(str).slice(1);
 }
 
 function buildQuickStats(bc, llm) {
@@ -213,14 +217,14 @@ export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, an
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Precise Location</p>
-                        <p className="text-sm font-bold text-slate-800">{llmOk && llm.tumor_location ? `${llm.tumor_location.hemisphere || '—'} Hemisphere, ${llm.tumor_location.lobe || '—'} Lobe` : '—'}</p>
+                        <p className="text-sm font-bold text-slate-800">{llmOk && llm.tumor_location ? `${capitalize(llm.tumor_location.hemisphere)} Hemisphere, ${capitalize(llm.tumor_location.lobe)} Lobe` : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">location_on</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                       <div>
                         <p className="text-xs text-slate-500 font-medium">Depth</p>
-                        <p className="text-sm font-bold text-slate-800">{llmOk ? (llm.tumor_location?.depth || '—') : '—'}</p>
+                        <p className="text-sm font-bold text-slate-800">{llmOk ? capitalize(llm.tumor_location?.depth) : '—'}</p>
                       </div>
                       <span className="material-symbols-outlined text-slate-300">layers</span>
                     </div>
