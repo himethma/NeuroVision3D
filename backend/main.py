@@ -79,6 +79,7 @@ PROVIDER_BASE_URLS = {
 }
 
 PROVIDERS_REQUIRING_KEY = {'openai', 'anthropic', 'google_deepmind', 'xai', 'openrouter'}
+SEGMENTATION_READY_STATUSES = {"segmentation_complete", "analysis_complete", "complete"}
 
 
 @asynccontextmanager
@@ -400,7 +401,7 @@ async def get_segmentation_result(session_id: str):
         raise HTTPException(status_code=404, detail="Session not found")
     
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in SEGMENTATION_READY_STATUSES:
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
     return {
@@ -421,7 +422,7 @@ async def get_volume_data(session_id: str):
         raise HTTPException(status_code=404, detail="Session not found")
     
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in SEGMENTATION_READY_STATUSES:
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
     try:
@@ -440,7 +441,7 @@ async def get_volume_texture(session_id: str, size: int = 128):
         raise HTTPException(status_code=404, detail="Session not found")
     
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in SEGMENTATION_READY_STATUSES:
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
     try:
@@ -461,7 +462,7 @@ async def get_mip_frames(session_id: str, modality: str = "flair", frames: int =
         raise HTTPException(status_code=404, detail="Session not found")
     
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in SEGMENTATION_READY_STATUSES:
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
     try:
@@ -493,7 +494,7 @@ async def get_orthogonal_slices(
         raise HTTPException(status_code=404, detail="Session not found")
     
     session = sessions[session_id]
-    if session["status"] != "segmentation_complete":
+    if session["status"] not in SEGMENTATION_READY_STATUSES:
         raise HTTPException(status_code=400, detail="Segmentation not complete")
     
     # Build slice indices dictionary from query parameters
