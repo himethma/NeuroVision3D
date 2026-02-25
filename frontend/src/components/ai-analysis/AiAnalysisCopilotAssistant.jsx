@@ -54,8 +54,7 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
             <div className="flex justify-between items-center mb-1 px-1">
               <div className="flex items-center gap-2">
                 <div className="size-2 bg-green-500 rounded-full animate-pulse" />
-                <span className="text-xs font-medium text-slate-500">NeuroScout Copilot</span>
-                <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 rounded">Patient Assistant</span>
+                <span className="text-xs font-medium text-slate-500">NeuroVision Copilot</span>
               </div>
               <button className="text-slate-400 hover:text-primary transition-colors" type="button">
                 <span className="material-symbols-outlined text-lg">open_in_full</span>
