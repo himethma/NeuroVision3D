@@ -62,6 +62,12 @@ class AnalyzeRequest(BaseModel):
     llm_settings: Optional[LlmSettingsRequest] = None
 
 
+class ChatRequest(BaseModel):
+    message: str
+    view_mode: Literal['patient', 'radiologist'] = 'patient'
+    llm_settings: Optional[LlmSettingsRequest] = None
+
+
 # Provider base URL mapping for custom LLM mode
 PROVIDER_BASE_URLS = {
     'openai': 'https://api.openai.com/v1',
@@ -621,6 +627,67 @@ async def get_analysis_result(session_id: str):
     )
 
 
+# ==================== CHAT ENDPOINTS ====================
+
+@app.post("/api/chat/{session_id}")
+async def chat_with_copilot(session_id: str, body: ChatRequest):
+    """Stream a copilot chat response via SSE."""
+    from services.chat_agent import stream_chat_response
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    session = sessions[session_id]
+    if "analysis_result" not in session:
+        raise HTTPException(status_code=400, detail="Analysis must be complete before chatting")
+
+    # Build effective config (same pattern as run_analysis)
+    effective_config = copy.deepcopy(config)
+
+    if body.llm_settings and body.llm_settings.mode == 'custom':
+        ls = body.llm_settings
+        if not ls.provider or ls.provider not in PROVIDER_BASE_URLS:
+            raise HTTPException(status_code=400, detail=f"Unsupported provider: {ls.provider}")
+        if not ls.model:
+            raise HTTPException(status_code=400, detail="Model is required for custom mode")
+        if ls.provider in PROVIDERS_REQUIRING_KEY and not (ls.apiToken or '').strip():
+            raise HTTPException(status_code=400, detail=f"API token required for provider: {ls.provider}")
+        effective_config['llm']['base_url'] = PROVIDER_BASE_URLS[ls.provider]
+        effective_config['llm']['model'] = ls.model
+        if ls.apiToken:
+            effective_config['llm']['api_key'] = ls.apiToken
+        effective_config['llm']['requires_api_key'] = ls.provider in PROVIDERS_REQUIRING_KEY
+
+    return StreamingResponse(
+        stream_chat_response(
+            session_id=session_id,
+            user_message=body.message,
+            sessions=sessions,
+            results_dir=RESULTS_DIR,
+            config=effective_config,
+            view_mode=body.view_mode,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.delete("/api/chat/{session_id}/history")
+async def clear_chat_history_endpoint(session_id: str):
+    """Clear chat history for a session."""
+    from services.chat_agent import clear_chat_history
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    clear_chat_history(session_id)
+    return {"message": "Chat history cleared"}
+
+
 # ==================== PROJECT SAVE/LOAD ENDPOINTS ====================
 
 @app.get("/api/project/save/{session_id}")
@@ -827,18 +894,21 @@ async def get_reconstruction_status(session_id: str):
 @app.delete("/api/session/{session_id}")
 async def delete_session(session_id: str):
     """Delete a session and its files"""
+    from services.chat_agent import clear_chat_history
+
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
-    
+
     # Remove files
     upload_path = UPLOAD_DIR / session_id
     results_path = RESULTS_DIR / session_id
-    
+
     if upload_path.exists():
         shutil.rmtree(upload_path)
     if results_path.exists():
         shutil.rmtree(results_path)
-    
+
+    clear_chat_history(session_id)
     del sessions[session_id]
     
     return {"message": "Session deleted successfully"}

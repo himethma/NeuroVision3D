@@ -93,6 +93,21 @@ export const getAnalysisResult = async (sessionId) => {
     return api.get(`/analyze/${sessionId}/result`);
 };
 
+// Chat endpoints (uses raw fetch for SSE streaming support)
+export const sendChatMessage = (sessionId, message, viewMode, llmSettings) => {
+    return fetch(`/api/chat/${sessionId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            message,
+            view_mode: viewMode,
+            llm_settings: llmSettings,
+        }),
+    });
+};
+
+export const clearChatHistory = (sessionId) => api.delete(`/chat/${sessionId}/history`);
+
 // Session management
 export const deleteSession = async (sessionId) => {
     return api.delete(`/session/${sessionId}`);

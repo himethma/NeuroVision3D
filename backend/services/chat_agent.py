@@ -1,0 +1,386 @@
+"""
+Chat Agent Service
+LangChain-based conversational AI agent for the NeuroVision Copilot chat.
+Provides streaming SSE responses with access to analysis results and an
+MRI slice annotation tool.
+"""
+
+import os
+import json
+import base64
+from io import BytesIO
+from pathlib import Path
+from typing import Dict, Any, List, Optional, AsyncGenerator
+
+import numpy as np
+import nibabel as nib
+from PIL import Image
+from dotenv import load_dotenv
+
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from langchain_core.tools import tool
+from langgraph.prebuilt import create_react_agent
+
+load_dotenv()
+
+# ── In-memory chat history store ──────────────────────────────────────────
+
+MAX_HISTORY_MESSAGES = 50
+
+chat_histories: Dict[str, list] = {}
+
+
+def get_chat_history(session_id: str) -> list:
+    return chat_histories.get(session_id, [])
+
+
+def append_to_history(session_id: str, message):
+    if session_id not in chat_histories:
+        chat_histories[session_id] = []
+    chat_histories[session_id].append(message)
+    # Cap history
+    if len(chat_histories[session_id]) > MAX_HISTORY_MESSAGES:
+        chat_histories[session_id] = chat_histories[session_id][-MAX_HISTORY_MESSAGES:]
+
+
+def clear_chat_history(session_id: str):
+    chat_histories.pop(session_id, None)
+
+
+# ── Tool context (set per-request before agent invocation) ────────────────
+
+_tool_context: Dict[str, Any] = {}
+
+
+def set_tool_context(session_id: str, sessions: dict, results_dir: Path):
+    global _tool_context
+    _tool_context = {
+        "session_id": session_id,
+        "sessions": sessions,
+        "results_dir": results_dir,
+    }
+
+
+# ── Tumor overlay colormap ───────────────────────────────────────────────
+
+TUMOR_COLORMAP = {
+    0: (0, 0, 0),       # background
+    1: (255, 0, 0),     # necrotic/core
+    2: (0, 255, 0),     # edema
+    3: (255, 255, 0),   # enhancing
+}
+
+MODALITY_KEYS = {
+    "flair": "flair_path",
+    "t1ce": "t1ce_path",
+    "t2": "t2_path",
+    "t1": "t1_path",
+}
+
+
+# ── annotate_mri_slice tool ──────────────────────────────────────────────
+
+@tool
+def annotate_mri_slice(
+    plane: str,
+    slice_index: Optional[int] = None,
+    modality: str = "flair",
+) -> dict:
+    """Generate an annotated MRI brain slice with tumor segmentation overlay.
+
+    Use this tool when the user asks to see a specific brain slice,
+    wants to visualize the tumor from a particular angle, or when
+    you need to illustrate a specific anatomical finding.
+
+    Args:
+        plane: The anatomical plane — one of 'axial', 'coronal', or 'sagittal'.
+        slice_index: Optional specific slice number. If omitted, uses the
+                     slice through the tumor center of mass.
+        modality: MRI modality to use as the background image —
+                  one of 'flair', 't1ce', 't2', 't1'. Defaults to 'flair'.
+
+    Returns:
+        Dictionary with 'image_base64' (PNG), 'plane', 'slice_index',
+        'modality', and 'max_slices' for the chosen axis.
+    """
+    ctx = _tool_context
+    session = ctx["sessions"][ctx["session_id"]]
+
+    # Load mask
+    mask_path = session.get("mask_path")
+    if not mask_path or not Path(mask_path).exists():
+        return {"error": "Segmentation mask not found"}
+
+    mask_nii = nib.load(mask_path)
+    mask = mask_nii.get_fdata().astype(np.int8)
+
+    # Load requested modality (fallback to flair)
+    mod_key = MODALITY_KEYS.get(modality, "flair_path")
+    mod_path = session.get(mod_key)
+    if not mod_path or not Path(mod_path).exists():
+        mod_path = session.get("flair_path")
+        modality = "flair"
+
+    if mod_path and Path(mod_path).exists():
+        mod_nii = nib.load(mod_path)
+        volume = mod_nii.get_fdata()
+        # Resize if shape mismatch
+        if volume.shape != mask.shape:
+            import scipy.ndimage
+            zoom_factors = [m / v for m, v in zip(mask.shape, volume.shape)]
+            volume = scipy.ndimage.zoom(volume, zoom_factors, order=1)
+    else:
+        volume = np.zeros_like(mask, dtype=np.float32)
+
+    # Determine slice index
+    plane = plane.lower().strip()
+    if plane not in ("axial", "coronal", "sagittal"):
+        plane = "axial"
+
+    axis_map = {"sagittal": 0, "coronal": 1, "axial": 2}
+    axis = axis_map[plane]
+    max_slices = mask.shape[axis]
+
+    if slice_index is None:
+        tumor_mask = mask > 0
+        if tumor_mask.sum() > 0:
+            coords = np.array(np.where(tumor_mask))
+            center = coords.mean(axis=1).astype(int)
+        else:
+            center = np.array(mask.shape) // 2
+        slice_index = int(center[axis])
+
+    slice_index = max(0, min(slice_index, max_slices - 1))
+
+    # Extract 2D slices
+    if plane == "axial":
+        brain_slice = volume[:, :, slice_index]
+        mask_slice = mask[:, :, slice_index]
+    elif plane == "coronal":
+        brain_slice = volume[:, slice_index, :]
+        mask_slice = mask[:, slice_index, :]
+    else:
+        brain_slice = volume[slice_index, :, :]
+        mask_slice = mask[slice_index, :, :]
+
+    # Normalize brain to 0-255
+    brain_norm = brain_slice.copy().astype(np.float64)
+    if brain_norm.max() > 0:
+        brain_norm = (brain_norm / brain_norm.max() * 255).astype(np.uint8)
+    else:
+        brain_norm = brain_norm.astype(np.uint8)
+
+    # Create RGB
+    brain_rgb = np.stack([brain_norm, brain_norm, brain_norm], axis=-1)
+
+    # Overlay tumor colors
+    for label, color in TUMOR_COLORMAP.items():
+        if label > 0:
+            brain_rgb[mask_slice == label] = color
+
+    # Encode as base64 PNG
+    img = Image.fromarray(brain_rgb.astype(np.uint8))
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    image_b64 = base64.b64encode(buf.getvalue()).decode()
+
+    return {
+        "image_base64": image_b64,
+        "plane": plane,
+        "slice_index": slice_index,
+        "modality": modality,
+        "max_slices": max_slices,
+    }
+
+
+# ── System prompt builder ────────────────────────────────────────────────
+
+def _strip_radiomics_for_prompt(radiomics_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove base64 images and large arrays from radiomics data to save tokens."""
+    stripped = {}
+    for key in ("available_sequences", "morphology", "heterogeneity", "intensity_by_sequence"):
+        if key in radiomics_data:
+            stripped[key] = radiomics_data[key]
+    if "ratios" in radiomics_data:
+        stripped["ratios"] = {
+            k: v for k, v in radiomics_data["ratios"].items()
+            if not k.endswith("_base64")
+        }
+    return stripped
+
+
+def build_chat_system_prompt(
+    session_id: str,
+    sessions: dict,
+    view_mode: str = "patient",
+) -> str:
+    session = sessions[session_id]
+    analysis = session.get("analysis_result", {})
+    llm_analysis = analysis.get("llm_analysis", {})
+    backend_computations = analysis.get("backend_computations", {})
+
+    stripped_radiomics = _strip_radiomics_for_prompt(backend_computations)
+
+    context_json = json.dumps(
+        {"llm_analysis": llm_analysis, "radiomics": stripped_radiomics},
+        indent=2,
+        default=str,
+    )
+
+    if view_mode == "patient":
+        tone = (
+            "You are speaking to a patient or their family. Use clear, empathetic, "
+            "layperson-friendly language. Avoid medical jargon — when you must use "
+            "a technical term, explain it simply in parentheses. Be supportive but "
+            "honest about uncertainty."
+        )
+    else:
+        tone = (
+            "You are speaking to a radiologist or medical professional. Use precise "
+            "medical terminology. Reference specific radiomics features, texture "
+            "metrics, and imaging characteristics. Be concise and evidence-based."
+        )
+
+    return f"""You are NeuroVision AI Copilot, a neuroradiology assistant embedded in a brain tumor analysis platform.
+You have access to the complete analysis results for the current patient scan (session {session_id[:8]}).
+
+CONTEXT MODE: {view_mode}
+{tone}
+
+ANALYSIS CONTEXT:
+```json
+{context_json}
+```
+
+AVAILABLE TOOL:
+You have access to the `annotate_mri_slice` tool which generates annotated MRI slices with tumor segmentation overlay.
+Use it when:
+- The user asks to see a specific slice or view
+- You need to illustrate a finding visually
+- The user asks about tumor margins, location, or specific anatomy
+- You want to point out a specific region of interest
+
+The tool takes: plane ('axial', 'coronal', 'sagittal'), optional slice_index (int), and optional modality ('flair', 't1ce', 't2', 't1').
+If slice_index is omitted, it defaults to the slice through the tumor center of mass.
+
+RESPONSE GUIDELINES:
+- Use markdown formatting for rich text
+- Bold important findings with **text**
+- Use bullet lists for multiple points
+- When the tool returns an image, describe what the user should observe in it
+- Always maintain the appropriate {view_mode} tone
+- Be honest about uncertainty
+- Do not fabricate data — only reference values from the analysis context above
+- Keep responses focused and relevant to the question asked"""
+
+
+# ── Agent factory ────────────────────────────────────────────────────────
+
+def create_chat_agent(
+    session_id: str,
+    sessions: dict,
+    results_dir: Path,
+    config: dict,
+    view_mode: str = "patient",
+):
+    """Create a LangChain ReAct agent configured for this session."""
+    llm_config = config.get("llm", {})
+    api_key = llm_config.get("api_key") or os.getenv("LLM_API_KEY") or "not-needed"
+    base_url = llm_config.get("base_url", "https://api.openai.com/v1")
+    model = llm_config.get("model", "gpt-4o")
+
+    llm = ChatOpenAI(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        temperature=0.4,
+        streaming=True,
+        max_tokens=2000,
+    )
+
+    system_prompt = build_chat_system_prompt(session_id, sessions, view_mode)
+
+    agent = create_react_agent(
+        llm,
+        [annotate_mri_slice],
+        prompt=system_prompt,
+    )
+
+    return agent, system_prompt
+
+
+# ── SSE streaming generator ─────────────────────────────────────────────
+
+async def stream_chat_response(
+    session_id: str,
+    user_message: str,
+    sessions: dict,
+    results_dir: Path,
+    config: dict,
+    view_mode: str = "patient",
+) -> AsyncGenerator[str, None]:
+    """Stream agent response as SSE events.
+
+    Yields SSE-formatted strings: 'data: {json}\\n\\n'
+
+    Event types emitted:
+    - {"type": "token", "content": "..."} — streamed text token
+    - {"type": "tool_call", "name": "...", "args": {...}} — tool invocation
+    - {"type": "tool_result", "name": "...", "result": {...}} — tool result
+    - {"type": "done", "content": "..."} — full assembled response
+    - {"type": "error", "message": "..."} — error
+    """
+    try:
+        # Set tool context for this request
+        set_tool_context(session_id, sessions, results_dir)
+
+        # Create agent
+        agent, _ = create_chat_agent(
+            session_id, sessions, results_dir, config, view_mode
+        )
+
+        # Build message list
+        history = get_chat_history(session_id)
+        human_msg = HumanMessage(content=user_message)
+        append_to_history(session_id, human_msg)
+
+        input_messages = list(history)  # includes the just-appended HumanMessage
+
+        full_content = ""
+        tool_results_collected = []
+
+        async for event in agent.astream_events(
+            {"messages": input_messages},
+            version="v2",
+        ):
+            kind = event.get("event", "")
+
+            if kind == "on_chat_model_stream":
+                chunk = event.get("data", {}).get("chunk")
+                if chunk and hasattr(chunk, "content") and chunk.content:
+                    token = chunk.content
+                    full_content += token
+                    yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+
+            elif kind == "on_tool_start":
+                tool_name = event.get("name", "")
+                tool_input = event.get("data", {}).get("input", {})
+                yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_input})}\n\n"
+
+            elif kind == "on_tool_end":
+                tool_name = event.get("name", "")
+                tool_output = event.get("data", {}).get("output")
+                result = tool_output if isinstance(tool_output, dict) else {}
+                tool_results_collected.append({"name": tool_name, "result": result})
+                yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
+
+        # Append AI response to history
+        append_to_history(session_id, AIMessage(content=full_content))
+
+        yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
