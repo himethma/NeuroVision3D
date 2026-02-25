@@ -1,6 +1,6 @@
 llm:
   base_url: "https://openrouter.ai/api/v1"
-  model: "google/gemma-3-27b-it:free"
+  model: "nvidia/nemotron-nano-12b-v2-vl:free"
   max_tokens: 4000
   temperature: 0.3
   
