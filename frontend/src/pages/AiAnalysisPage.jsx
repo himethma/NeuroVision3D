@@ -11,8 +11,8 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useSessionContext } from '../context/SessionContext';
-import AiAnalysisPatientPlaceholder from '../components/ai-analysis/AiAnalysisPatientPlaceholder';
-import AiAnalysisRadiologistPlaceholder from '../components/ai-analysis/AiAnalysisRadiologistPlaceholder';
+import AiAnalysisPatient from '../components/ai-analysis/AiAnalysisPatient';
+import AiAnalysisRadiologist from '../components/ai-analysis/AiAnalysisRadiologist';
 
 function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings }) {
   const navigate = useNavigate();
@@ -162,11 +162,11 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
             </div>
           </div>
         ) : (
-          <div className="w-full flex flex-col bg-slate-50 relative z-20 h-full ai-analysis-placeholder">
+          <div className="w-full flex flex-col bg-slate-50 relative z-20 h-full ai-analysis-content">
             {viewMode === 'patient' ? (
-              <AiAnalysisPatientPlaceholder viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
+              <AiAnalysisPatient viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
             ) : (
-              <AiAnalysisRadiologistPlaceholder viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
+              <AiAnalysisRadiologist viewMode={viewMode} setViewMode={setViewMode} analysisResult={analysisResult} />
             )}
           </div>
         )}

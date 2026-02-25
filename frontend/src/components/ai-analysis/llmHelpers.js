@@ -1,6 +1,6 @@
 /**
  * Shared helpers for extracting LLM analysis fields.
- * Used by both AiAnalysisRadiologistPlaceholder and AiAnalysisPatientPlaceholder.
+ * Used by both AiAnalysisRadiologist and AiAnalysisPatient.
  */
 
 function capitalize(s) {

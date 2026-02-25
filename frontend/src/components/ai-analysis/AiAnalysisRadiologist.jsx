@@ -157,7 +157,7 @@ function SeqTabs({ sequences, active, onChange }) {
 }
 
 // ── Main component ──────────────────────────────────────
-export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode, analysisResult }) {
+export default function AiAnalysisRadiologist({ viewMode, setViewMode, analysisResult }) {
   const bc = analysisResult?.backend_computations;
   const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
@@ -470,8 +470,8 @@ export default function AiAnalysisRadiologistPlaceholder({ viewMode, setViewMode
                       {ratios?.mismatch_present != null && (
                         <span
                           className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ratios.mismatch_present
-                              ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
-                              : 'text-slate-500 bg-slate-50 border-slate-200'
+                            ? 'text-emerald-600 bg-emerald-50 border-emerald-100'
+                            : 'text-slate-500 bg-slate-50 border-slate-200'
                             }`}
                         >
                           Mismatch: {ratios.mismatch_present ? 'Present' : 'Absent'}

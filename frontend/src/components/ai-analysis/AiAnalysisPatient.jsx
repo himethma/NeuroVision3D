@@ -75,7 +75,7 @@ function buildQuickStats(bc, llm) {
   ];
 }
 
-export default function AiAnalysisPatientPlaceholder({ viewMode, setViewMode, analysisResult }) {
+export default function AiAnalysisPatient({ viewMode, setViewMode, analysisResult }) {
   const bc = analysisResult?.backend_computations;
   const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
