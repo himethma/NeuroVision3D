@@ -118,15 +118,15 @@ def _extract_tool_result(tool_output) -> dict:
     return {}
 
 
-# ── annotate_mri_slice tool ──────────────────────────────────────────────
+# ── render_segmented_mri_slice tool ──────────────────────────────────────────────
 
 @tool
-def annotate_mri_slice(
+def render_segmented_mri_slice(
     plane: str,
     slice_index: Optional[int] = None,
     modality: str = "flair",
 ) -> dict:
-    """Generate an annotated MRI brain slice with tumor segmentation overlay.
+    """Render an MRI brain slice with tumor segmentation overlay.
 
     Use this tool when the user asks to see a specific brain slice,
     wants to visualize the tumor from a particular angle, or when
@@ -293,7 +293,7 @@ ANALYSIS CONTEXT:
 ```
 
 AVAILABLE TOOL:
-You have access to the `annotate_mri_slice` tool which generates annotated MRI slices with tumor segmentation overlay.
+You have access to the `render_segmented_mri_slice` tool which generates annotated MRI slices with tumor segmentation overlay.
 Use it when:
 - The user asks to see a specific slice or view
 - You need to illustrate a finding visually
@@ -312,7 +312,7 @@ RESPONSE GUIDELINES:
 - Be honest about uncertainty
 - Do not fabricate data — only reference values from the analysis context above
 - NEVER output base64 data, data URIs, or binary-encoded image content in your text. Images are ONLY provided through tool results.
-- NEVER use markdown image syntax like ![alt](data:...). If you want to show an image, call the annotate_mri_slice tool instead.
+- NEVER use markdown image syntax like ![alt](data:...). If you want to show an image, call the render_segmented_mri_slice tool instead.
 - Keep responses focused and relevant to the question asked"""
 
 
@@ -365,8 +365,8 @@ _TEXT_REACT_TOOL_INSTRUCTIONS = """
 TOOL CALLING INSTRUCTIONS:
 You have access to the following tool that you MUST call when appropriate:
 
-Tool Name: annotate_mri_slice
-Description: Generate an annotated MRI brain slice with tumor segmentation overlay.
+Tool Name: render_segmented_mri_slice
+Description: Render an MRI brain slice with tumor segmentation overlay.
 Parameters (JSON object):
   - plane (required, string): 'axial', 'coronal', or 'sagittal'
   - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
@@ -374,7 +374,7 @@ Parameters (JSON object):
 
 When you decide to use this tool, output EXACTLY this format on its own lines:
 
-Action: annotate_mri_slice
+Action: render_segmented_mri_slice
 Action Input: {"plane": "axial"}
 
 After you output the action, STOP generating text. The system will execute the tool and provide the result as:
@@ -461,12 +461,12 @@ def create_chat_agent(
         return llm, system_prompt, True
 
     if tool_calling_mode == "native":
-        agent = create_react_agent(llm, [annotate_mri_slice], prompt=system_prompt)
+        agent = create_react_agent(llm, [render_segmented_mri_slice], prompt=system_prompt)
         return agent, system_prompt, False
 
     # auto — try native, fall back to text-based
     try:
-        agent = create_react_agent(llm, [annotate_mri_slice], prompt=system_prompt)
+        agent = create_react_agent(llm, [render_segmented_mri_slice], prompt=system_prompt)
         return agent, system_prompt, False
     except Exception as exc:
         print(f"[chat_agent] Native tool calling unavailable ({exc}), using text-based ReAct")
@@ -517,7 +517,7 @@ async def _stream_text_react_response(
 
             tool_name, tool_args = _parse_text_react_action(accumulated)
 
-            if tool_name and tool_name == "annotate_mri_slice":
+            if tool_name and tool_name == "render_segmented_mri_slice":
                 # Emit any text before the action block
                 pre_action = _strip_action_block(accumulated)
                 if pre_action:
@@ -529,7 +529,7 @@ async def _stream_text_react_response(
 
                 # Call the tool
                 try:
-                    raw_result = annotate_mri_slice.invoke(tool_args)
+                    raw_result = render_segmented_mri_slice.invoke(tool_args)
                     result = raw_result if isinstance(raw_result, dict) else _extract_tool_result(raw_result)
                 except Exception as exc:
                     result = {"error": str(exc)}

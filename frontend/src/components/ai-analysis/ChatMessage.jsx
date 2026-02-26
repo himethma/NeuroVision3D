@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 /**
  * Hallucination guard: strips fake base64 image data that the LLM
- * may output inline instead of using the annotate_mri_slice tool.
+ * may output inline instead of using the render_segmented_mri_slice tool.
  */
 const HALLUCINATED_IMG_RE = /!\[[^\]]*\]\(data:image\/[^)]+\)/g;
 const RAW_DATA_URI_RE = /data:image\/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}/g;
