@@ -14,7 +14,7 @@ import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatient from '../components/ai-analysis/AiAnalysisPatient';
 import AiAnalysisRadiologist from '../components/ai-analysis/AiAnalysisRadiologist';
 
-function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings }) {
+function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, startAnalysis, canRunAnalysis, isAnalyzing }) {
   const navigate = useNavigate();
   return (
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
@@ -52,6 +52,18 @@ function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings }) {
       </div>
 
       <div className="flex items-center gap-3">
+        <button
+          className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          onClick={startAnalysis}
+          disabled={!canRunAnalysis || isAnalyzing}
+          title="Re-analyze"
+        >
+          {isAnalyzing ? (
+            <Loader2 className="w-[18px] h-[18px] animate-spin text-primary" />
+          ) : (
+            <span className="material-symbols-outlined text-[18px]">refresh</span>
+          )}
+        </button>
         <button
           className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
           onClick={onOpenSettings}
@@ -106,6 +118,9 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
         canSaveProject={canSaveProject}
         onSaveProject={downloadProject}
         onOpenSettings={onOpenSettings}
+        startAnalysis={startAnalysis}
+        canRunAnalysis={canRunAnalysis}
+        isAnalyzing={isAnalyzing}
       />
       <main className="flex-1 overflow-hidden relative">
         {!hasValidResult ? (
