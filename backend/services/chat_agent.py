@@ -17,6 +17,11 @@ import numpy as np
 import nibabel as nib
 from PIL import Image
 from dotenv import load_dotenv
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from skimage.measure import find_contours
+from scipy.ndimage import center_of_mass as ndi_center_of_mass
 
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -79,6 +84,12 @@ MODALITY_KEYS = {
     "t1": "t1_path",
 }
 
+REGION_CONFIG = {
+    1: {"name": "Necrotic Core", "color": "#FF4444", "short": "necrotic"},
+    2: {"name": "Edema",         "color": "#44FF44", "short": "edema"},
+    3: {"name": "Enhancing",     "color": "#FFFF44", "short": "enhancing"},
+}
+
 
 # ── Tool result extraction helper ────────────────────────────────────────
 
@@ -118,30 +129,20 @@ def _extract_tool_result(tool_output) -> dict:
     return {}
 
 
-# ── render_segmented_mri_slice tool ──────────────────────────────────────────────
+# ── Shared slice-extraction helper ──────────────────────────────────────
 
-@tool
-def render_segmented_mri_slice(
+def _extract_mri_and_mask_slices(
     plane: str,
-    slice_index: Optional[int] = None,
-    modality: str = "flair",
-) -> dict:
-    """Render an MRI brain slice with tumor segmentation overlay.
-
-    Use this tool when the user asks to see a specific brain slice,
-    wants to visualize the tumor from a particular angle, or when
-    you need to illustrate a specific anatomical finding.
-
-    Args:
-        plane: The anatomical plane — one of 'axial', 'coronal', or 'sagittal'.
-        slice_index: Optional specific slice number. If omitted, uses the
-                     slice through the tumor center of mass.
-        modality: MRI modality to use as the background image —
-                  one of 'flair', 't1ce', 't2', 't1'. Defaults to 'flair'.
+    slice_index: Optional[int],
+    modality: str,
+) -> tuple:
+    """Load MRI + mask volumes, extract aligned 2D slices.
 
     Returns:
-        Dictionary with 'image_base64' (PNG), 'plane', 'slice_index',
-        'modality', and 'max_slices' for the chosen axis.
+        (brain_norm_2d, mask_slice_2d, plane, slice_index, max_slices, modality)
+        brain_norm_2d is a uint8 array normalised to 0-255.
+    Raises:
+        ValueError when the segmentation mask is not available.
     """
     ctx = _tool_context
     session = ctx["sessions"][ctx["session_id"]]
@@ -149,7 +150,7 @@ def render_segmented_mri_slice(
     # Load mask
     mask_path = session.get("mask_path")
     if not mask_path or not Path(mask_path).exists():
-        return {"error": "Segmentation mask not found"}
+        raise ValueError("Segmentation mask not found")
 
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
@@ -164,7 +165,6 @@ def render_segmented_mri_slice(
     if mod_path and Path(mod_path).exists():
         mod_nii = nib.load(mod_path)
         volume = mod_nii.get_fdata()
-        # Resize if shape mismatch
         if volume.shape != mask.shape:
             import scipy.ndimage
             zoom_factors = [m / v for m, v in zip(mask.shape, volume.shape)]
@@ -210,6 +210,40 @@ def render_segmented_mri_slice(
     else:
         brain_norm = brain_norm.astype(np.uint8)
 
+    return brain_norm, mask_slice, plane, slice_index, max_slices, modality
+
+
+# ── render_segmented_mri_slice tool ──────────────────────────────────────────────
+
+@tool
+def render_segmented_mri_slice(
+    plane: str,
+    slice_index: Optional[int] = None,
+    modality: str = "flair",
+) -> dict:
+    """Render an MRI brain slice with tumor segmentation overlay.
+
+    Use this tool when the user asks to see a quick color-filled segmentation
+    view of the tumor regions.
+
+    Args:
+        plane: The anatomical plane — one of 'axial', 'coronal', or 'sagittal'.
+        slice_index: Optional specific slice number. If omitted, uses the
+                     slice through the tumor center of mass.
+        modality: MRI modality to use as the background image —
+                  one of 'flair', 't1ce', 't2', 't1'. Defaults to 'flair'.
+
+    Returns:
+        Dictionary with 'image_base64' (PNG), 'plane', 'slice_index',
+        'modality', and 'max_slices' for the chosen axis.
+    """
+    try:
+        brain_norm, mask_slice, plane, slice_index, max_slices, modality = (
+            _extract_mri_and_mask_slices(plane, slice_index, modality)
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
+
     # Create RGB
     brain_rgb = np.stack([brain_norm, brain_norm, brain_norm], axis=-1)
 
@@ -231,6 +265,159 @@ def render_segmented_mri_slice(
         "modality": modality,
         "max_slices": max_slices,
     }
+
+
+# ── annotate_mri_slice tool ─────────────────────────────────────────────
+
+@tool
+def annotate_mri_slice(
+    plane: str,
+    slice_index: Optional[int] = None,
+    modality: str = "flair",
+    show_labels: bool = True,
+    highlight_region: Optional[str] = None,
+) -> dict:
+    """Render an MRI brain slice with tumor contour outlines and text labels.
+
+    Use this tool when you need to annotate specific tumor regions, explain
+    boundaries between tissue types, or highlight a particular region of
+    interest for the user.
+
+    Args:
+        plane: The anatomical plane — one of 'axial', 'coronal', or 'sagittal'.
+        slice_index: Optional specific slice number. If omitted, uses the
+                     slice through the tumor center of mass.
+        modality: MRI modality to use as the background image —
+                  one of 'flair', 't1ce', 't2', 't1'. Defaults to 'flair'.
+        show_labels: Whether to draw text labels on each tumor region.
+                     Defaults to True.
+        highlight_region: Emphasise a specific region by name — one of
+                          'necrotic', 'edema', or 'enhancing'. Other regions
+                          are drawn with reduced opacity. Omit to treat all
+                          regions equally.
+
+    Returns:
+        Dictionary with 'image_base64' (PNG), 'plane', 'slice_index',
+        'modality', and 'max_slices' for the chosen axis.
+    """
+    try:
+        brain_norm, mask_slice, plane, slice_index, max_slices, modality = (
+            _extract_mri_and_mask_slices(plane, slice_index, modality)
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    # Build the figure
+    h, w = brain_norm.shape
+    fig, ax = plt.subplots(1, 1, figsize=(5, 5 * h / max(w, 1)), dpi=150)
+    ax.imshow(brain_norm, cmap="gray", interpolation="bilinear")
+    ax.axis("off")
+
+    has_tumor = np.any(mask_slice > 0)
+
+    if has_tumor:
+        # Resolve which region (if any) to highlight
+        highlight_label = None
+        if highlight_region:
+            for label, cfg in REGION_CONFIG.items():
+                if cfg["short"] == highlight_region.lower().strip():
+                    highlight_label = label
+                    break
+
+        # Draw contours and collect label positions
+        label_positions: list[tuple[float, float, int]] = []
+
+        for label, cfg in REGION_CONFIG.items():
+            binary = (mask_slice == label).astype(np.float64)
+            region_pixels = int(binary.sum())
+            if region_pixels == 0:
+                continue
+
+            contours = find_contours(binary, level=0.5)
+
+            # Determine line style based on highlight
+            if highlight_label is not None:
+                if label == highlight_label:
+                    lw, alpha = 2.5, 1.0
+                else:
+                    lw, alpha = 1.0, 0.3
+            else:
+                lw, alpha = 1.5, 1.0
+
+            for contour in contours:
+                ax.plot(
+                    contour[:, 1], contour[:, 0],
+                    linewidth=lw, color=cfg["color"], alpha=alpha,
+                )
+
+            # Collect centroid for label placement (skip tiny regions)
+            if show_labels and region_pixels >= 10:
+                cy, cx = ndi_center_of_mass(binary)
+                label_positions.append((cx, cy, label))
+
+        # Place labels with simple collision avoidance
+        if show_labels:
+            placed: list[tuple[float, float]] = []
+            for cx, cy, label in label_positions:
+                cfg = REGION_CONFIG[label]
+
+                # If highlighted, skip labels for non-highlighted regions
+                if highlight_label is not None and label != highlight_label:
+                    continue
+
+                # Offset if too close to an already-placed label
+                for px, py in placed:
+                    if abs(cy - py) < 15 and abs(cx - px) < 30:
+                        cy += 15
+                placed.append((cx, cy))
+
+                ax.annotate(
+                    cfg["name"],
+                    xy=(cx, cy),
+                    fontsize=7,
+                    color="white",
+                    fontweight="bold",
+                    ha="center", va="center",
+                    bbox=dict(
+                        boxstyle="round,pad=0.2",
+                        facecolor=cfg["color"],
+                        alpha=0.7,
+                        edgecolor="none",
+                    ),
+                )
+    else:
+        ax.text(
+            0.5, 0.5, "No tumor regions in this slice",
+            transform=ax.transAxes,
+            fontsize=9, color="white", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.4", facecolor="black", alpha=0.6),
+        )
+
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+
+    buf = BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", pad_inches=0.02, facecolor="black")
+    plt.close(fig)
+    buf.seek(0)
+    image_b64 = base64.b64encode(buf.read()).decode()
+
+    return {
+        "image_base64": image_b64,
+        "plane": plane,
+        "slice_index": slice_index,
+        "modality": modality,
+        "max_slices": max_slices,
+    }
+
+
+# ── Tool dispatch registry ──────────────────────────────────────────────
+
+AVAILABLE_TOOLS = {
+    "render_segmented_mri_slice": render_segmented_mri_slice,
+    "annotate_mri_slice": annotate_mri_slice,
+}
+
+_ALL_TOOL_LIST = list(AVAILABLE_TOOLS.values())
 
 
 # ── System prompt builder ────────────────────────────────────────────────
@@ -292,16 +479,19 @@ ANALYSIS CONTEXT:
 {context_json}
 ```
 
-AVAILABLE TOOL:
-You have access to the `render_segmented_mri_slice` tool which generates annotated MRI slices with tumor segmentation overlay.
-Use it when:
-- The user asks to see a specific slice or view
-- You need to illustrate a finding visually
-- The user asks about tumor margins, location, or specific anatomy
-- You want to point out a specific region of interest
+AVAILABLE TOOLS:
+You have access to two visualization tools:
 
-The tool takes: plane ('axial', 'coronal', 'sagittal'), optional slice_index (int), and optional modality ('flair', 't1ce', 't2', 't1').
-If slice_index is omitted, it defaults to the slice through the tumor center of mass.
+1. `render_segmented_mri_slice` — Renders MRI slices with color-filled tumor segmentation overlay.
+   Best for a quick overview of tumor regions with solid color fills.
+   Parameters: plane ('axial', 'coronal', 'sagittal'), optional slice_index (int), optional modality ('flair', 't1ce', 't2', 't1').
+
+2. `annotate_mri_slice` — Renders MRI slices with tumor contour outlines and text labels.
+   Best for pointing out specific regions, explaining boundaries, or highlighting a particular region.
+   Parameters: plane (required), optional slice_index, optional modality, show_labels (bool, default true), highlight_region (optional: 'necrotic', 'edema', 'enhancing').
+
+Choose `render_segmented_mri_slice` for basic visualization and `annotate_mri_slice` for detailed annotation.
+If slice_index is omitted, both tools default to the slice through the tumor center of mass.
 
 RESPONSE GUIDELINES:
 - Use markdown formatting for rich text
@@ -312,7 +502,7 @@ RESPONSE GUIDELINES:
 - Be honest about uncertainty
 - Do not fabricate data — only reference values from the analysis context above
 - NEVER output base64 data, data URIs, or binary-encoded image content in your text. Images are ONLY provided through tool results.
-- NEVER use markdown image syntax like ![alt](data:...). If you want to show an image, call the render_segmented_mri_slice tool instead.
+- NEVER use markdown image syntax like ![alt](data:...). If you want to show an image, call one of the visualization tools instead.
 - Keep responses focused and relevant to the question asked"""
 
 
@@ -363,19 +553,37 @@ def sanitize_hallucinated_images(text: str) -> tuple:
 _TEXT_REACT_TOOL_INSTRUCTIONS = """
 
 TOOL CALLING INSTRUCTIONS:
-You have access to the following tool that you MUST call when appropriate:
+You have access to the following tools that you MUST call when appropriate:
 
-Tool Name: render_segmented_mri_slice
-Description: Render an MRI brain slice with tumor segmentation overlay.
+Tool 1: render_segmented_mri_slice
+Description: Render an MRI brain slice with solid color-filled tumor segmentation overlay.
 Parameters (JSON object):
   - plane (required, string): 'axial', 'coronal', or 'sagittal'
   - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
   - modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.
 
-When you decide to use this tool, output EXACTLY this format on its own lines:
+Tool 2: annotate_mri_slice
+Description: Render an MRI brain slice with tumor contour outlines and text labels.
+Parameters (JSON object):
+  - plane (required, string): 'axial', 'coronal', or 'sagittal'
+  - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
+  - modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.
+  - show_labels (optional, bool): Show text labels on tumor regions. Defaults to true.
+  - highlight_region (optional, string): Highlight a specific region: 'necrotic', 'edema', or 'enhancing'.
 
+Use render_segmented_mri_slice for quick color-filled overview, annotate_mri_slice for detailed contour annotation.
+
+When you decide to use a tool, output EXACTLY this format on its own lines:
+
+Action: <tool_name>
+Action Input: <json_args>
+
+Examples:
 Action: render_segmented_mri_slice
 Action Input: {"plane": "axial"}
+
+Action: annotate_mri_slice
+Action Input: {"plane": "coronal", "highlight_region": "edema"}
 
 After you output the action, STOP generating text. The system will execute the tool and provide the result as:
 
@@ -461,12 +669,12 @@ def create_chat_agent(
         return llm, system_prompt, True
 
     if tool_calling_mode == "native":
-        agent = create_react_agent(llm, [render_segmented_mri_slice], prompt=system_prompt)
+        agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
         return agent, system_prompt, False
 
     # auto — try native, fall back to text-based
     try:
-        agent = create_react_agent(llm, [render_segmented_mri_slice], prompt=system_prompt)
+        agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
         return agent, system_prompt, False
     except Exception as exc:
         print(f"[chat_agent] Native tool calling unavailable ({exc}), using text-based ReAct")
@@ -517,7 +725,7 @@ async def _stream_text_react_response(
 
             tool_name, tool_args = _parse_text_react_action(accumulated)
 
-            if tool_name and tool_name == "render_segmented_mri_slice":
+            if tool_name and tool_name in AVAILABLE_TOOLS:
                 # Emit any text before the action block
                 pre_action = _strip_action_block(accumulated)
                 if pre_action:
@@ -529,7 +737,7 @@ async def _stream_text_react_response(
 
                 # Call the tool
                 try:
-                    raw_result = render_segmented_mri_slice.invoke(tool_args)
+                    raw_result = AVAILABLE_TOOLS[tool_name].invoke(tool_args)
                     result = raw_result if isinstance(raw_result, dict) else _extract_tool_result(raw_result)
                 except Exception as exc:
                     result = {"error": str(exc)}
