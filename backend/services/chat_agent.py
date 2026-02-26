@@ -585,11 +585,11 @@ Action Input: {"plane": "axial"}
 Action: annotate_mri_slice
 Action Input: {"plane": "coronal", "highlight_region": "edema"}
 
-After you output the action, STOP generating text. The system will execute the tool and provide the result as:
+After you output the action, STOP generating text. The system will execute the tool and deliver the image to the user, then provide the result metadata as:
 
-Observation: {tool result}
+[Tool result: {metadata}]
 
-After receiving the Observation, provide your final response describing what the generated image shows.
+After receiving the tool result, respond naturally to the user. Briefly acknowledge what was generated and add relevant context from the analysis data. Do NOT describe or interpret the image contents. Do NOT fabricate measurements or clinical findings.
 
 CRITICAL RULES:
 - When the user asks to SEE, SHOW, VISUALIZE, or DEMONSTRATE a slice/view/image, you MUST use the Action format above.
@@ -752,9 +752,14 @@ async def _stream_text_react_response(
 
                 messages.append(AIMessage(content=accumulated))
                 messages.append(HumanMessage(
-                    content=f"Observation: {json.dumps(obs)}\n\n"
-                    "Now provide your final response to the user describing what "
-                    "the generated image shows. Do NOT call any more tools."
+                    content=f"[Tool result: {json.dumps(obs)}]\n\n"
+                    "The image has been delivered to the user. "
+                    "Respond naturally — briefly acknowledge what was generated "
+                    f"(a {obs.get('plane', '')} {obs.get('modality', '')} slice) "
+                    "and add any relevant context from the ANALYSIS CONTEXT. "
+                    "Do NOT describe or interpret the image itself. "
+                    "Do NOT fabricate measurements or findings. "
+                    "Do NOT call any more tools."
                 ))
                 continue
             else:
