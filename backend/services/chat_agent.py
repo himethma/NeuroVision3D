@@ -80,6 +80,44 @@ MODALITY_KEYS = {
 }
 
 
+# ── Tool result extraction helper ────────────────────────────────────────
+
+def _extract_tool_result(tool_output) -> dict:
+    """Extract a dict result from various tool output types.
+
+    LangGraph's astream_events v2 may emit on_tool_end with data.output as
+    a ToolMessage object, a JSON string, or a raw dict.  This helper
+    normalises all of those to a plain dict (or {} on failure).
+    """
+    if isinstance(tool_output, dict):
+        return tool_output
+
+    # ToolMessage or similar object with a .content attribute
+    if hasattr(tool_output, "content"):
+        content = tool_output.content
+        if isinstance(content, dict):
+            return content
+        if isinstance(content, str):
+            try:
+                parsed = json.loads(content)
+                if isinstance(parsed, dict):
+                    return parsed
+            except (json.JSONDecodeError, TypeError):
+                pass
+        return {}
+
+    # Plain JSON string
+    if isinstance(tool_output, str):
+        try:
+            parsed = json.loads(tool_output)
+            if isinstance(parsed, dict):
+                return parsed
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+    return {}
+
+
 # ── annotate_mri_slice tool ──────────────────────────────────────────────
 
 @tool
@@ -320,6 +358,72 @@ def sanitize_hallucinated_images(text: str) -> tuple:
     return text, modified
 
 
+# ── Text-based ReAct: prompt augmentation & action parser ────────────────
+
+_TEXT_REACT_TOOL_INSTRUCTIONS = """
+
+TOOL CALLING INSTRUCTIONS:
+You have access to the following tool that you MUST call when appropriate:
+
+Tool Name: annotate_mri_slice
+Description: Generate an annotated MRI brain slice with tumor segmentation overlay.
+Parameters (JSON object):
+  - plane (required, string): 'axial', 'coronal', or 'sagittal'
+  - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
+  - modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.
+
+When you decide to use this tool, output EXACTLY this format on its own lines:
+
+Action: annotate_mri_slice
+Action Input: {"plane": "axial"}
+
+After you output the action, STOP generating text. The system will execute the tool and provide the result as:
+
+Observation: {tool result}
+
+After receiving the Observation, provide your final response describing what the generated image shows.
+
+CRITICAL RULES:
+- When the user asks to SEE, SHOW, VISUALIZE, or DEMONSTRATE a slice/view/image, you MUST use the Action format above.
+- Do NOT describe what an image would show — actually call the tool to generate it.
+- The Action Input MUST be valid JSON.
+- Output ONLY ONE Action per response.
+- Do NOT output any text after the Action Input line."""
+
+
+def _augment_prompt_for_text_react(system_prompt: str) -> str:
+    """Append text-based ReAct tool-calling instructions to the system prompt."""
+    return system_prompt + _TEXT_REACT_TOOL_INSTRUCTIONS
+
+
+_ACTION_PATTERN = re.compile(
+    r'Action\s*:\s*(\w+)\s*\n\s*Action\s*Input\s*:\s*(\{.*?\})',
+    re.DOTALL,
+)
+
+
+def _parse_text_react_action(text: str):
+    """Parse Action/Action Input from LLM text output.
+
+    Returns (tool_name, tool_args_dict) or (None, None) if no action found.
+    """
+    match = _ACTION_PATTERN.search(text)
+    if not match:
+        return None, None
+    tool_name = match.group(1).strip()
+    try:
+        tool_args = json.loads(match.group(2))
+    except json.JSONDecodeError:
+        return None, None
+    return tool_name, tool_args
+
+
+def _strip_action_block(text: str) -> str:
+    """Remove the Action/Action Input block from text for display."""
+    cleaned = _ACTION_PATTERN.sub('', text)
+    return re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+
+
 # ── Agent factory ────────────────────────────────────────────────────────
 
 def create_chat_agent(
@@ -329,11 +433,18 @@ def create_chat_agent(
     config: dict,
     view_mode: str = "patient",
 ):
-    """Create a LangChain ReAct agent configured for this session."""
+    """Create a chat agent configured for this session.
+
+    Returns:
+        (agent_or_llm, system_prompt, use_text_react) tuple.
+        When *use_text_react* is True the caller should run the text-based
+        ReAct loop instead of the native LangGraph agent.
+    """
     llm_config = config.get("llm", {})
     api_key = llm_config.get("api_key") or os.getenv("LLM_API_KEY") or "not-needed"
     base_url = llm_config.get("base_url", "https://api.openai.com/v1")
     model = llm_config.get("model", "gpt-4o")
+    tool_calling_mode = llm_config.get("tool_calling", "auto")
 
     llm = ChatOpenAI(
         base_url=base_url,
@@ -346,16 +457,109 @@ def create_chat_agent(
 
     system_prompt = build_chat_system_prompt(session_id, sessions, view_mode)
 
-    agent = create_react_agent(
-        llm,
-        [annotate_mri_slice],
-        prompt=system_prompt,
-    )
+    if tool_calling_mode == "text_react":
+        return llm, system_prompt, True
 
-    return agent, system_prompt
+    if tool_calling_mode == "native":
+        agent = create_react_agent(llm, [annotate_mri_slice], prompt=system_prompt)
+        return agent, system_prompt, False
+
+    # auto — try native, fall back to text-based
+    try:
+        agent = create_react_agent(llm, [annotate_mri_slice], prompt=system_prompt)
+        return agent, system_prompt, False
+    except Exception as exc:
+        print(f"[chat_agent] Native tool calling unavailable ({exc}), using text-based ReAct")
+        return llm, system_prompt, True
 
 
 # ── SSE streaming generator ─────────────────────────────────────────────
+
+async def _stream_text_react_response(
+    llm: ChatOpenAI,
+    system_prompt: str,
+    input_messages: list,
+    session_id: str,
+) -> AsyncGenerator[str, None]:
+    """Text-based ReAct loop for models without native tool calling.
+
+    Collects the full first response to detect Action/Action Input, calls the
+    tool programmatically if found, feeds the observation back, then streams
+    the final response token-by-token.
+
+    Yields SSE-formatted strings identical to the native agent path.
+    """
+    augmented_prompt = _augment_prompt_for_text_react(system_prompt)
+    messages = [SystemMessage(content=augmented_prompt)] + input_messages
+
+    full_content = ""
+    tool_results_collected = []
+    max_iterations = 3
+
+    for iteration in range(max_iterations):
+        accumulated = ""
+        is_final_iteration = iteration > 0  # after tool call, stream tokens
+
+        if is_final_iteration:
+            # Stream tokens in real-time for the final descriptive response
+            async for chunk in llm.astream(messages):
+                if hasattr(chunk, "content") and chunk.content:
+                    token = chunk.content
+                    accumulated += token
+                    yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+            full_content += accumulated
+            break
+        else:
+            # Collect full response to check for Action block
+            async for chunk in llm.astream(messages):
+                if hasattr(chunk, "content") and chunk.content:
+                    accumulated += chunk.content
+
+            tool_name, tool_args = _parse_text_react_action(accumulated)
+
+            if tool_name and tool_name == "annotate_mri_slice":
+                # Emit any text before the action block
+                pre_action = _strip_action_block(accumulated)
+                if pre_action:
+                    yield f"data: {json.dumps({'type': 'token', 'content': pre_action})}\n\n"
+                    full_content += pre_action
+
+                # Emit tool_call event
+                yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_args})}\n\n"
+
+                # Call the tool
+                try:
+                    raw_result = annotate_mri_slice.invoke(tool_args)
+                    result = raw_result if isinstance(raw_result, dict) else _extract_tool_result(raw_result)
+                except Exception as exc:
+                    result = {"error": str(exc)}
+
+                tool_results_collected.append({"name": tool_name, "result": result})
+                yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
+
+                # Build observation for next LLM turn (strip image_base64 to save tokens)
+                obs = {k: v for k, v in result.items() if k != "image_base64"}
+                if "image_base64" in result:
+                    obs["image_generated"] = True
+
+                messages.append(AIMessage(content=accumulated))
+                messages.append(HumanMessage(
+                    content=f"Observation: {json.dumps(obs)}\n\n"
+                    "Now provide your final response to the user describing what "
+                    "the generated image shows. Do NOT call any more tools."
+                ))
+                continue
+            else:
+                # No tool call detected — emit the full text and finish
+                yield f"data: {json.dumps({'type': 'token', 'content': accumulated})}\n\n"
+                full_content += accumulated
+                break
+
+    # Hallucination guard
+    full_content, _ = sanitize_hallucinated_images(full_content)
+    append_to_history(session_id, AIMessage(content=full_content))
+    yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
+
 
 async def stream_chat_response(
     session_id: str,
@@ -380,8 +584,8 @@ async def stream_chat_response(
         # Set tool context for this request
         set_tool_context(session_id, sessions, results_dir)
 
-        # Create agent
-        agent, _ = create_chat_agent(
+        # Create agent (returns 3-tuple now)
+        agent_or_llm, system_prompt, use_text_react = create_chat_agent(
             session_id, sessions, results_dir, config, view_mode
         )
 
@@ -392,41 +596,49 @@ async def stream_chat_response(
 
         input_messages = list(history)  # includes the just-appended HumanMessage
 
-        full_content = ""
-        tool_results_collected = []
+        if use_text_react:
+            # ── Text-based ReAct path ──
+            async for event_str in _stream_text_react_response(
+                llm=agent_or_llm,
+                system_prompt=system_prompt,
+                input_messages=input_messages,
+                session_id=session_id,
+            ):
+                yield event_str
+        else:
+            # ── Native agent path ──
+            full_content = ""
+            tool_results_collected = []
 
-        async for event in agent.astream_events(
-            {"messages": input_messages},
-            version="v2",
-        ):
-            kind = event.get("event", "")
+            async for event in agent_or_llm.astream_events(
+                {"messages": input_messages},
+                version="v2",
+            ):
+                kind = event.get("event", "")
 
-            if kind == "on_chat_model_stream":
-                chunk = event.get("data", {}).get("chunk")
-                if chunk and hasattr(chunk, "content") and chunk.content:
-                    token = chunk.content
-                    full_content += token
-                    yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+                if kind == "on_chat_model_stream":
+                    chunk = event.get("data", {}).get("chunk")
+                    if chunk and hasattr(chunk, "content") and chunk.content:
+                        token = chunk.content
+                        full_content += token
+                        yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
 
-            elif kind == "on_tool_start":
-                tool_name = event.get("name", "")
-                tool_input = event.get("data", {}).get("input", {})
-                yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_input})}\n\n"
+                elif kind == "on_tool_start":
+                    tool_name = event.get("name", "")
+                    tool_input = event.get("data", {}).get("input", {})
+                    yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_input})}\n\n"
 
-            elif kind == "on_tool_end":
-                tool_name = event.get("name", "")
-                tool_output = event.get("data", {}).get("output")
-                result = tool_output if isinstance(tool_output, dict) else {}
-                tool_results_collected.append({"name": tool_name, "result": result})
-                yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
+                elif kind == "on_tool_end":
+                    tool_name = event.get("name", "")
+                    tool_output = event.get("data", {}).get("output")
+                    result = _extract_tool_result(tool_output)
+                    tool_results_collected.append({"name": tool_name, "result": result})
+                    yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
 
-        # ── Hallucination guard: strip any fake base64 images from text ──
-        full_content, _ = sanitize_hallucinated_images(full_content)
-
-        # Append AI response to history (sanitized)
-        append_to_history(session_id, AIMessage(content=full_content))
-
-        yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
+            # Hallucination guard
+            full_content, _ = sanitize_hallucinated_images(full_content)
+            append_to_history(session_id, AIMessage(content=full_content))
+            yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
 
     except Exception as e:
         import traceback
