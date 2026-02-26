@@ -12,6 +12,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+class LLMError(Exception):
+    """Raised when the LLM API call fails in a categorized way."""
+    def __init__(self, message: str, error_type: str):
+        super().__init__(message)
+        self.error_type = error_type
+
+
 # ── Expected JSON output structure ────────────────────────────────────────
 OUTPUT_STRUCTURE = {
     "tumor_classification": {
@@ -179,26 +187,85 @@ async def call_vision_llm(
     if api_key and api_key != 'your_api_key_here':
         headers["Authorization"] = f"Bearer {api_key}"
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        response = await client.post(
-            f"{base_url}/chat/completions",
-            headers=headers,
-            json={
-                "model": model,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature
-            }
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{base_url}/chat/completions",
+                headers=headers,
+                json={
+                    "model": model,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature
+                }
+            )
+    except httpx.TimeoutException:
+        raise LLMError(
+            "Connection to LLM API timed out. The server may be overloaded.",
+            error_type="network_error"
+        )
+    except httpx.ConnectError:
+        raise LLMError(
+            "Could not connect to LLM API. Check your network or API URL.",
+            error_type="network_error"
+        )
+    except httpx.HTTPError as e:
+        raise LLMError(
+            f"Network error while contacting LLM API: {str(e)}",
+            error_type="network_error"
         )
 
-        if response.status_code != 200:
-            error_detail = response.text
-            raise Exception(f"LLM API error ({response.status_code}): {error_detail}")
+    # ── Classify HTTP-level errors ──
+    status = response.status_code
+    if status != 200:
+        error_detail = response.text[:500]
+        if status in (401, 403):
+            raise LLMError(
+                "Invalid or missing API key. Check your LLM_API_KEY or custom token.",
+                error_type="auth_error"
+            )
+        elif status == 429:
+            raise LLMError(
+                "Rate limit exceeded. Please wait a moment and try again.",
+                error_type="rate_limit"
+            )
+        else:
+            raise LLMError(
+                f"LLM API returned status {status}: {error_detail}",
+                error_type="api_error"
+            )
 
+    # ── Parse JSON body ──
+    try:
         result = response.json()
+    except Exception:
+        raise LLMError(
+            "LLM API returned a non-JSON response.",
+            error_type="parse_error"
+        )
 
-    # Extract and parse the response
-    assistant_message = result['choices'][0]['message']['content']
+    # ── Check for error object in body (e.g. OpenRouter can return 200 with error) ──
+    if "error" in result:
+        err_msg = result["error"]
+        if isinstance(err_msg, dict):
+            err_msg = err_msg.get("message", str(err_msg))
+        raise LLMError(f"LLM API error: {err_msg}", error_type="api_error")
+
+    # ── Validate expected response structure ──
+    if "choices" not in result or not result["choices"]:
+        raise LLMError(
+            "Unexpected response format from LLM API (no 'choices' in response).",
+            error_type="parse_error"
+        )
+
+    choice = result["choices"][0]
+    if "message" not in choice or "content" not in choice.get("message", {}):
+        raise LLMError(
+            "Unexpected response format from LLM API (missing message content).",
+            error_type="parse_error"
+        )
+
+    assistant_message = choice["message"]["content"]
 
     # Try to extract JSON from the response
     try:

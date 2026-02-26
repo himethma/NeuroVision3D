@@ -552,7 +552,15 @@ async def run_full_analysis_pipeline(session_id: str, sessions: dict, results_di
     except Exception as e:
         import traceback
         print(f"LLM analysis error (non-fatal): {traceback.format_exc()}")
-        payload["llm_analysis"] = {"error": str(e), "available": False}
+
+        from services.llm_analyzer import LLMError
+        error_type = "unknown"
+        if isinstance(e, LLMError):
+            error_type = e.error_type
+        elif isinstance(e, ValueError):
+            error_type = "config_error"
+
+        payload["llm_analysis"] = {"error": str(e), "error_type": error_type, "available": False}
 
     # ── Persist merged result ──
     session_results = results_dir / session_id

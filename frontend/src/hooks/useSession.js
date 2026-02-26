@@ -13,6 +13,17 @@ import {
     loadProject,
 } from '../services/api';
 import { DEFAULT_LLM_SETTINGS, LOCALSTORAGE_KEY } from '../config/llmProviders';
+import { useToast } from '../context/ToastContext';
+
+const LLM_ERROR_MESSAGES = {
+    auth_error: 'AI Analysis: Invalid or missing API key. Check your settings.',
+    rate_limit: 'AI Analysis: Rate limit exceeded. Please try again shortly.',
+    api_error: 'AI Analysis: The LLM service returned an error.',
+    parse_error: 'AI Analysis: Received an unexpected response from the AI model.',
+    network_error: 'AI Analysis: Could not connect to the AI service.',
+    config_error: 'AI Analysis: LLM API key is not configured.',
+    unknown: 'AI Analysis encountered an error. Radiomics results are still available.',
+};
 
 export function useSession() {
     const [sessionId, setSessionId] = useState(null);
@@ -31,6 +42,8 @@ export function useSession() {
     const [validationDetails, setValidationDetails] = useState(null);
     const [reconstructionComplete, setReconstructionComplete] = useState(false);
     const [reconstructionUsed, setReconstructionUsed] = useState(false);
+
+    const { addToast } = useToast();
 
     // LLM settings state (persisted in localStorage)
     const [llmSettings, setLlmSettings] = useState(() => {
@@ -223,10 +236,19 @@ export function useSession() {
             pollStatus(sid, 'analysis_complete', async () => {
                 try {
                     const resultResponse = await getAnalysisResult(sid);
-                    setAnalysisResult(resultResponse.data.analysis);
+                    const analysis = resultResponse.data.analysis;
+                    setAnalysisResult(analysis);
                     setStatus('complete');
                     setProgress(100);
                     setMessage('Analysis complete!');
+
+                    // Check if LLM analysis failed (radiomics succeeded but LLM didn't)
+                    const llmAnalysis = analysis?.llm_analysis;
+                    if (llmAnalysis?.error) {
+                        const errorType = llmAnalysis.error_type || 'unknown';
+                        const toastMessage = LLM_ERROR_MESSAGES[errorType] || LLM_ERROR_MESSAGES.unknown;
+                        addToast(toastMessage, 'warning', 8000);
+                    }
                 } catch (err) {
                     console.error('Failed to fetch analysis:', err);
                     setError('Failed to fetch analysis result');
@@ -236,7 +258,7 @@ export function useSession() {
             setStatus('error');
             setError(err.response?.data?.detail || err.message);
         }
-    }, [sessionId, pollStatus, llmSettings]);
+    }, [sessionId, pollStatus, llmSettings, addToast]);
 
     const refreshSlices = useCallback(async (sliceIndices, modality = 'flair', selectedClasses = null) => {
         if (!sessionId) return;
