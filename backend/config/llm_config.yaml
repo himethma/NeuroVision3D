@@ -3,7 +3,8 @@ llm:
   model: "nvidia/nemotron-nano-12b-v2-vl:free"
   max_tokens: 4000
   temperature: 0.3
-  
+  tool_calling: "text_react"  # "auto" | "native" | "text_react"
+
 segmentation:
   volume_slices: 128
   img_size: 128
