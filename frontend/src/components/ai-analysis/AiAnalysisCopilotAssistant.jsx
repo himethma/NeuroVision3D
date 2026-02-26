@@ -132,6 +132,11 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
                 <div className="flex items-center gap-2">
                   <div className="size-2 bg-green-500 rounded-full animate-pulse" />
                   <span className="text-xs font-medium text-slate-500">NeuroVision Copilot</span>
+                  {viewMode === 'radiologist' ? (
+                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded font-medium">Radiologist Assistant</span>
+                  ) : (
+                    <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-medium">Patient Assistant</span>
+                  )}
                   {messages.length > 0 && (
                     <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full">
                       {messages.length} message{messages.length !== 1 ? 's' : ''}
