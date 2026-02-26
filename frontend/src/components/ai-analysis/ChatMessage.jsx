@@ -1,10 +1,30 @@
 import { useMemo } from 'react';
 
 /**
+ * Hallucination guard: strips fake base64 image data that the LLM
+ * may output inline instead of using the annotate_mri_slice tool.
+ */
+const HALLUCINATED_IMG_RE = /!\[[^\]]*\]\(data:image\/[^)]+\)/g;
+const RAW_DATA_URI_RE = /data:image\/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}/g;
+const HTML_IMG_DATA_URI_RE = /<img[^>]*src=["']data:image\/[^"']+["'][^>]*\/?>/gi;
+
+function stripHallucinatedImages(text) {
+  if (!text) return text;
+  return text
+    .replace(HALLUCINATED_IMG_RE, '')
+    .replace(HTML_IMG_DATA_URI_RE, '')
+    .replace(RAW_DATA_URI_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * Lightweight markdown-ish renderer for LLM output.
  * Handles **bold**, - bullet lists, and newlines.
  */
 function renderMarkdown(text) {
+  if (!text) return null;
+  text = stripHallucinatedImages(text);
   if (!text) return null;
 
   const lines = text.split('\n');

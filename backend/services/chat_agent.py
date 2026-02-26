@@ -6,6 +6,7 @@ MRI slice annotation tool.
 """
 
 import os
+import re
 import json
 import base64
 from io import BytesIO
@@ -272,7 +273,51 @@ RESPONSE GUIDELINES:
 - Always maintain the appropriate {view_mode} tone
 - Be honest about uncertainty
 - Do not fabricate data — only reference values from the analysis context above
+- NEVER output base64 data, data URIs, or binary-encoded image content in your text. Images are ONLY provided through tool results.
+- NEVER use markdown image syntax like ![alt](data:...). If you want to show an image, call the annotate_mri_slice tool instead.
 - Keep responses focused and relevant to the question asked"""
+
+
+# ── Hallucination guard: strip fake base64 image data from LLM text ────
+
+_HALLUCINATED_IMAGE_PATTERNS = [
+    # Markdown image with data URI: ![alt text](data:image/png;base64,...)
+    re.compile(r'!\[[^\]]*\]\(data:image/[^)]+\)', re.DOTALL),
+    # HTML img tag with data URI: <img src="data:image/...">
+    re.compile(r'<img[^>]*src=["\']data:image/[^"\']+["\'][^>]*/?\s*>', re.IGNORECASE | re.DOTALL),
+    # Bare data URI: data:image/png;base64,AAAA...
+    re.compile(r'data:image/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}'),
+]
+
+_HALLUCINATION_NOTE = (
+    "\n\n*I attempted to generate an image inline, which is not supported. "
+    "To view an annotated MRI slice, please ask me to show you a specific "
+    "view (e.g., \"show me an axial slice\") and I will use the visualization tool.*"
+)
+
+
+def sanitize_hallucinated_images(text: str) -> tuple:
+    """Strip hallucinated base64 image data from LLM text output.
+
+    Returns:
+        (sanitized_text, was_modified) tuple.
+    """
+    if not text:
+        return text, False
+
+    modified = False
+    for pattern in _HALLUCINATED_IMAGE_PATTERNS:
+        new_text = pattern.sub('', text)
+        if new_text != text:
+            text = new_text
+            modified = True
+
+    if modified:
+        # Collapse excessive blank lines left behind by removal
+        text = re.sub(r'\n{3,}', '\n\n', text).strip()
+        text += _HALLUCINATION_NOTE
+
+    return text, modified
 
 
 # ── Agent factory ────────────────────────────────────────────────────────
@@ -375,7 +420,10 @@ async def stream_chat_response(
                 tool_results_collected.append({"name": tool_name, "result": result})
                 yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
 
-        # Append AI response to history
+        # ── Hallucination guard: strip any fake base64 images from text ──
+        full_content, _ = sanitize_hallucinated_images(full_content)
+
+        # Append AI response to history (sanitized)
         append_to_history(session_id, AIMessage(content=full_content))
 
         yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"

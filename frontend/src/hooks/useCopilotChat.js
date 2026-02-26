@@ -1,6 +1,17 @@
 import { useState, useCallback, useRef } from 'react';
 import { sendChatMessage, clearChatHistory as clearChatHistoryApi } from '../services/api';
 
+// Hallucination guard: strip fake inline base64 images from LLM text
+function stripHallucinatedImages(text) {
+  if (!text) return text;
+  return text
+    .replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/g, '')
+    .replace(/<img[^>]*src=["']data:image\/[^"']+["'][^>]*\/?>/gi, '')
+    .replace(/data:image\/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Custom hook encapsulating all chat state and SSE streaming communication
  * for the NeuroVision Copilot chat.
@@ -102,7 +113,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
               const assistantMsg = {
                 id: crypto.randomUUID(),
                 role: 'assistant',
-                content: data.content || accumulatedContent,
+                content: stripHallucinatedImages(data.content || accumulatedContent),
                 timestamp: new Date(),
                 images: toolResults,
                 toolCalls,
@@ -127,7 +138,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
         const assistantMsg = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content: accumulatedContent,
+          content: stripHallucinatedImages(accumulatedContent),
           timestamp: new Date(),
           images: toolResults,
           toolCalls,
