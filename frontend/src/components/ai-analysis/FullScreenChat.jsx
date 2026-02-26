@@ -1,6 +1,26 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useToast } from '../../context/ToastContext';
 import ChatMessage from './ChatMessage';
+
+function normalizeTranscript(baseText, transcriptText) {
+  const base = baseText.trim();
+  const transcript = transcriptText.trim();
+
+  if (!base) return transcript;
+  if (!transcript) return base;
+  return `${base} ${transcript}`;
+}
+
+function getSpeechRecognitionCtor() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function isSpeechRecognitionContextValid() {
+  if (typeof window === 'undefined') return false;
+  return window.isSecureContext;
+}
 
 /**
  * Full-viewport chat overlay matching the Stitch design.
@@ -18,52 +38,262 @@ export default function FullScreenChat({
   suggestedQuestions,
   sessionId,
 }) {
+  const { addToast } = useToast();
   const [inputValue, setInputValue] = useState('');
+  const [isDictating, setIsDictating] = useState(false);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const dictationBaseRef = useRef('');
+  const finalTranscriptRef = useRef('');
+  const manualStopRef = useRef(false);
+  const isDictationActive = isDictating;
+
+  const resizeTextarea = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
+  }, []);
+
+  const clearRecognitionHandlers = useCallback(() => {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+  }, []);
+
+  const disposeRecognition = useCallback(() => {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    manualStopRef.current = true;
+
+    try {
+      recognition.abort();
+    } catch {
+      // ignore cleanup errors
+    }
+
+    clearRecognitionHandlers();
+    recognitionRef.current = null;
+    manualStopRef.current = false;
+  }, [clearRecognitionHandlers]);
+
+  const stopDictation = useCallback((forceAbort = false) => {
+    const recognition = recognitionRef.current;
+    if (!recognition) {
+      setIsDictating(false);
+      manualStopRef.current = false;
+      return;
+    }
+
+    manualStopRef.current = true;
+    setIsDictating(false);
+
+    try {
+      if (forceAbort) {
+        recognition.abort();
+      } else {
+        recognition.stop();
+      }
+    } catch {
+      clearRecognitionHandlers();
+      recognitionRef.current = null;
+      manualStopRef.current = false;
+    }
+
+    if (forceAbort) {
+      clearRecognitionHandlers();
+      recognitionRef.current = null;
+      manualStopRef.current = false;
+    }
+  }, [clearRecognitionHandlers]);
+
+  const handleMinimize = useCallback(() => {
+    stopDictation(true);
+    onMinimize();
+  }, [onMinimize, stopDictation]);
+
+  const handleClose = useCallback(() => {
+    stopDictation(true);
+    onClose();
+  }, [onClose, stopDictation]);
+
+  const handleMicClick = useCallback(() => {
+    if (isDictationActive) {
+      stopDictation();
+      return;
+    }
+
+    if (isStreaming) {
+      addToast('Wait for the current AI response to finish before starting dictation.', 'info', 4000);
+      return;
+    }
+
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor) {
+      addToast('Voice dictation is not supported in this browser. Use Chrome or Edge.', 'warning', 6000);
+      return;
+    }
+
+    if (!isSpeechRecognitionContextValid()) {
+      addToast('Voice dictation requires a secure context. Open this app on HTTPS or localhost.', 'warning', 7000);
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      addToast('You appear offline. Voice dictation in Chrome/Edge requires an internet connection.', 'warning', 7000);
+      return;
+    }
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+
+    dictationBaseRef.current = inputValue;
+    finalTranscriptRef.current = '';
+    manualStopRef.current = false;
+    recognitionRef.current = recognition;
+
+    recognition.onresult = (event) => {
+      let interimTranscript = '';
+
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const chunk = result?.[0]?.transcript?.trim();
+        if (!chunk) continue;
+
+        if (result.isFinal) {
+          finalTranscriptRef.current = [finalTranscriptRef.current, chunk]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+        } else {
+          interimTranscript = [interimTranscript, chunk]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+        }
+      }
+
+      const mergedTranscript = [finalTranscriptRef.current, interimTranscript]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      setInputValue(normalizeTranscript(dictationBaseRef.current, mergedTranscript));
+    };
+
+    recognition.onerror = (event) => {
+      const intentionalStop = manualStopRef.current;
+      if (intentionalStop && event.error === 'aborted') return;
+
+      if (!intentionalStop) {
+        switch (event.error) {
+          case 'not-allowed':
+          case 'service-not-allowed':
+            addToast('Microphone permission was denied. Enable microphone access to use dictation.', 'warning', 6000);
+            break;
+          case 'audio-capture':
+            addToast('No microphone was detected. Connect a microphone and try again.', 'warning', 6000);
+            break;
+          case 'no-speech':
+            addToast('No speech was detected. Try speaking a bit louder and closer to the microphone.', 'info', 5000);
+            break;
+          case 'network':
+            addToast('Dictation network error. Browser speech service is unreachable. Check VPN/firewall/proxy/ad-blockers. (localhost over HTTP is valid.)', 'warning', 7000);
+            break;
+          default:
+            addToast('Voice dictation failed. Please try again.', 'warning', 5000);
+        }
+      }
+    };
+
+    recognition.onend = () => {
+      setIsDictating(false);
+      manualStopRef.current = false;
+      clearRecognitionHandlers();
+      recognitionRef.current = null;
+    };
+
+    try {
+      recognition.start();
+      setIsDictating(true);
+    } catch {
+      clearRecognitionHandlers();
+      recognitionRef.current = null;
+      manualStopRef.current = false;
+      setIsDictating(false);
+      addToast('Could not start voice dictation. Please try again.', 'warning', 5000);
+    }
+  }, [
+    isDictationActive,
+    stopDictation,
+    isStreaming,
+    addToast,
+    inputValue,
+    clearRecognitionHandlers,
+  ]);
 
   // Escape key handler
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e) => {
-      if (e.key === 'Escape') onMinimize();
+      if (e.key === 'Escape') handleMinimize();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onMinimize]);
+  }, [isOpen, handleMinimize]);
 
   // Auto-scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streamingContent]);
 
-  // Auto-resize textarea
+  // Auto-resize textarea for keyboard and programmatic updates.
+  useEffect(() => {
+    resizeTextarea();
+  }, [inputValue, resizeTextarea]);
+
+  // Stop active browser recognition when overlay closes.
+  useEffect(() => {
+    if (!isOpen) {
+      disposeRecognition();
+    }
+  }, [isOpen, disposeRecognition]);
+
+  // Cleanup on unmount.
+  useEffect(() => () => {
+    disposeRecognition();
+  }, [disposeRecognition]);
+
   const handleTextareaChange = useCallback((e) => {
     setInputValue(e.target.value);
-    const ta = e.target;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
   }, []);
 
   const handleSubmit = useCallback(() => {
-    if (!inputValue.trim() || isStreaming) return;
+    if (!inputValue.trim() || isStreaming || isDictationActive) return;
     onSendMessage(inputValue.trim());
     setInputValue('');
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-  }, [inputValue, isStreaming, onSendMessage]);
+  }, [inputValue, isStreaming, isDictationActive, onSendMessage]);
 
   const handleKeyDown = useCallback((e) => {
+    if (isDictationActive) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
     }
-  }, [handleSubmit]);
+  }, [isDictationActive, handleSubmit]);
 
   if (!isOpen) return null;
 
   const showEmptyState = messages.length === 0 && !isStreaming;
+  const micLabel = isDictationActive ? 'Stop dictation' : 'Start dictation';
 
   return createPortal(
     <div className="fixed inset-0 z-50 bg-slate-50 font-display text-slate-900 flex flex-col overflow-hidden">
@@ -86,7 +316,7 @@ export default function FullScreenChat({
         <div className="flex items-center gap-3">
           <button
             className="flex items-center gap-2 px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg border border-slate-200 transition-colors text-sm font-medium"
-            onClick={onMinimize}
+            onClick={handleMinimize}
             type="button"
           >
             <span className="material-symbols-outlined text-[18px]">dock_to_bottom</span>
@@ -94,7 +324,7 @@ export default function FullScreenChat({
           </button>
           <button
             className="flex items-center justify-center size-9 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 transition-colors"
-            onClick={onClose}
+            onClick={handleClose}
             type="button"
           >
             <span className="material-symbols-outlined text-xl">close</span>
@@ -186,25 +416,33 @@ export default function FullScreenChat({
             <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-400 rounded-2xl blur opacity-20 group-focus-within:opacity-40 transition duration-500" />
             <div className="relative flex gap-4 bg-white p-2 pr-3 rounded-2xl border border-slate-200 shadow-sm items-end">
               <button
-                className="p-3 text-slate-400 hover:text-primary transition-colors rounded-xl hover:bg-slate-50 flex-none"
+                aria-label={micLabel}
+                aria-pressed={isDictationActive}
+                className={`p-3 transition-colors rounded-xl flex-none ${
+                  isDictationActive
+                    ? 'text-red-600 bg-red-50 hover:bg-red-100'
+                    : 'text-slate-400 hover:text-primary hover:bg-slate-50'
+                }`}
+                onClick={handleMicClick}
+                title={micLabel}
                 type="button"
               >
-                <span className="material-symbols-outlined text-2xl">mic</span>
+                <span className={`material-symbols-outlined text-2xl ${isDictationActive ? 'animate-pulse' : ''}`}>mic</span>
               </button>
               <textarea
                 ref={textareaRef}
                 className="flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none p-3.5 text-lg text-slate-900 placeholder-slate-400 resize-none max-h-40 min-h-[64px]"
-                placeholder="Ask follow-up questions..."
+                placeholder={isDictationActive ? 'Listening…' : 'Ask follow-up questions...'}
                 rows={1}
                 value={inputValue}
                 onChange={handleTextareaChange}
                 onKeyDown={handleKeyDown}
-                disabled={isStreaming}
+                disabled={isStreaming || isDictationActive}
               />
               <button
                 className="bg-primary hover:bg-blue-600 text-white rounded-xl px-8 py-3.5 text-base font-bold transition-all flex items-center gap-2 shadow-lg shadow-primary/30 hover:shadow-primary/40 mb-1 flex-none transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 onClick={handleSubmit}
-                disabled={!inputValue.trim() || isStreaming}
+                disabled={!inputValue.trim() || isStreaming || isDictationActive}
                 type="button"
               >
                 <span>Ask AI</span>
