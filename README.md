@@ -56,6 +56,27 @@ git clone <repository-url>
 cd NeuroVision
 ```
 
+### 1a. (Optional) Apply Personaplex Patches
+
+NeuroVision includes a patch set for NVIDIA/personaplex under `third_party/personaplex/patches`. If you want to use the Personaplex integration, clone Personaplex and apply the patches:
+
+```bash
+# From the NeuroVision repo root
+# (If `personaplex/` already exists, skip the clone.)
+git clone https://github.com/NVIDIA/personaplex.git
+cd personaplex
+
+# Create a local branch and apply the patch series from NeuroVision
+git checkout -b neurovision-personaplex
+git am -3 ../third_party/personaplex/patches/*.patch
+```
+
+If patch application fails:
+
+```bash
+git am --abort
+```
+
 ### 2. Backend Setup
 ```bash
 cd backend
