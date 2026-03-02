@@ -1,7 +1,7 @@
 From 63bae8471aa9bababcaebe8a9c22b9384dcc64a5 Mon Sep 17 00:00:00 2001
 From: gamithasam <gamitha@asia.com>
 Date: Tue, 3 Mar 2026 01:37:26 +0530
-Subject: [PATCH 2/2] fix: update Docker setup instructions for clarity and
+Subject: [PATCH 2/3] fix: update Docker setup instructions for clarity and
  accuracy
 
 ---

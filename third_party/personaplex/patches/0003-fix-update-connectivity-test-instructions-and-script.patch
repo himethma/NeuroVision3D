@@ -1,0 +1,45 @@
+From 305080b519c97cb4a79cf06c0a9856bbef542563 Mon Sep 17 00:00:00 2001
+From: gamithasam <gamitha@asia.com>
+Date: Tue, 3 Mar 2026 01:46:05 +0530
+Subject: [PATCH 3/3] fix: update connectivity test instructions and script
+ usage in README.md
+
+---
+ README.md | 18 ++++++------------
+ 1 file changed, 6 insertions(+), 12 deletions(-)
+
+diff --git a/README.md b/README.md
+index bd39755..9ba26a8 100644
+--- a/README.md
++++ b/README.md
+@@ -107,21 +107,15 @@ Once the pod is running, the WebSocket endpoint is available at:
+ wss://<POD_ID>-8998.proxy.runpod.net/api/chat
+ ```
+ 
+-Test connectivity with a simple Python script:
++Test connectivity using the included test script (reads `PERSONAPLEX_URL` from your `.env`):
+ 
+-```python
+-import asyncio
+-import websockets
+-
+-async def test():
+-    uri = "wss://<POD_ID>-8998.proxy.runpod.net/api/chat?text_prompt=Hello&voice_prompt=NATF2.pt&seed=-1"
+-    async with websockets.connect(uri) as ws:
+-        msg = await ws.recv()
+-        print("Handshake received" if msg[0] == 0 else "Unexpected response")
+-
+-asyncio.run(test())
++```bash
++cd backend
++python test_personaplex.py
+ ```
+ 
++You should see `SUCCESS: Handshake received (0x00). PersonaPlex is ready.` if the pod is running and the model has finished loading.
++
+ ### NeuroVision3D Integration
+ 
+ PersonaPlex serves as the real-time voice AI backend for [NeuroVision3D](https://github.com/gamitha/NeuroVision3D), a brain tumor analysis platform. The integration enables full-duplex voice conversations about medical imaging results.
+-- 
+2.50.1 (Apple Git-155)
+
