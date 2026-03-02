@@ -1,12 +1,13 @@
-From 6975309d1982afda92e4b66e673bffe9399eb00e Mon Sep 17 00:00:00 2001
+From 63bae8471aa9bababcaebe8a9c22b9384dcc64a5 Mon Sep 17 00:00:00 2001
 From: gamithasam <gamitha@asia.com>
-Date: Tue, 3 Mar 2026 01:31:03 +0530
-Subject: [PATCH 0/1] *** SUBJECT HERE ***
+Date: Tue, 3 Mar 2026 01:42:47 +0530
+Subject: [PATCH 0/2] *** SUBJECT HERE ***
 
 *** BLURB HERE ***
 
-gamithasam (1):
+gamithasam (2):
   fix: enhance voice prompt handling and add fallback mechanism
+  fix: update Docker setup instructions for clarity and accuracy
 
  Dockerfile            |   4 +-
  README.md             | 146 ++++++++++++++++++++++++++++++++++++++++++

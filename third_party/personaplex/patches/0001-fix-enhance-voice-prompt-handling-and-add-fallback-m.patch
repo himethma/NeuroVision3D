@@ -1,7 +1,7 @@
 From 6975309d1982afda92e4b66e673bffe9399eb00e Mon Sep 17 00:00:00 2001
 From: gamithasam <gamitha@asia.com>
 Date: Tue, 3 Mar 2026 01:30:32 +0530
-Subject: [PATCH 1/1] fix: enhance voice prompt handling and add fallback
+Subject: [PATCH 1/2] fix: enhance voice prompt handling and add fallback
  mechanism
 
 ---
