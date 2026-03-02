@@ -90,6 +90,7 @@ export default function useVoiceChat(sessionId, viewMode) {
     try {
       // 1. AudioContext
       const audioCtx = new AudioContext();
+      await audioCtx.resume(); // Required — context may start suspended outside direct user gesture
       audioCtxRef.current = audioCtx;
 
       // 2. AudioWorklet for playback

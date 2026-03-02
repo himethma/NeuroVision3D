@@ -85,23 +85,34 @@ PersonaPlex requires 24-40 GB VRAM for real-time inference. [RunPod](https://www
 
 #### Install and Run PersonaPlex on the Pod
 
-Once the pod is running, open a **Web Terminal** from the RunPod console (or SSH in).
-
-Follow the [Prerequisites](#prerequisites), [Installation](#installation), and [Accept Model License](#accept-model-license) steps above to install PersonaPlex on the pod.
-
-Then apply the NeuroVision patch and start the server:
+Once the pod is running, open a **Web Terminal** from the RunPod console (or SSH in) and run:
 
 ```bash
-# Download and apply the NeuroVision patch (makes text_prompt/voice_prompt optional, adds fallback)
-curl -O https://raw.githubusercontent.com/gamitha/NeuroVision3D/main/personaplex/neurovision.patch
-git apply neurovision.patch
+# Install system dependency
+apt-get update && apt-get install -y libopus-dev
 
-# Start the server (no SSL — RunPod terminates HTTPS at the edge; no static UI — NeuroVision provides its own)
+# Clone the repo
+git clone https://github.com/tsdocode/personaplex.git
+cd personaplex
+
+# Download and run the NeuroVision patch script BEFORE installing
+curl -O https://raw.githubusercontent.com/gamitha/NeuroVision3D/main/personaplex/apply_neurovision_patch.py
+python3 apply_neurovision_patch.py
+
+# Install PersonaPlex (must be after patching)
+pip install moshi/.
+
+# Set your HuggingFace token
+export HF_TOKEN=<YOUR_HUGGINGFACE_TOKEN>
+
+# Start the server
 python -m moshi.server --host 0.0.0.0 --port 8998 --static none
 ```
 
+> **Important:** The patch script must be run **before** `pip install moshi/.`, since pip installs from the source tree. If you already installed without patching, re-run `pip install moshi/.` after running the script.
+
 > **What the patch changes:**
-> - `moshi/moshi/server.py` — Makes `text_prompt` and `voice_prompt` query params optional with sensible defaults, adds fallback to first available `.pt` voice file
+> - `moshi/moshi/server.py` — Makes `text_prompt` and `voice_prompt` query params optional with sensible defaults, fixes seed query param bug, adds fallback to first available `.pt` voice file
 
 > **Note:** The first startup downloads model weights (~14 GB) and may take a few minutes. Subsequent starts are faster, especially with a network volume attached.
 
@@ -185,7 +196,7 @@ sequences: FLAIR, T1CE. Provide concise, evidence-based analysis.
 Set the following in the NeuroVision backend `.env` file:
 
 ```bash
-# Point to your RunPod pod
+# Point to your RunPod pod (find the Pod ID in RunPod Console > Pods, or in the pod's Connect tab)
 PERSONAPLEX_URL=wss://<POD_ID>-8998.proxy.runpod.net
 
 # Voice selection (see Voices section above)
