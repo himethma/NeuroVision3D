@@ -172,6 +172,23 @@ export default function ChatMessage({ message, isStreaming, streamingContent, st
       </div>
 
       <div className="space-y-2 text-right max-w-3xl">
+        {/* Attached slice images */}
+        {message.images?.length > 0 && (
+          <div className="flex gap-2 justify-end flex-wrap mb-1">
+            {message.images.map((img, i) => (
+              <div key={i} className="relative rounded-lg overflow-hidden border border-primary/20 shadow-sm">
+                <img
+                  src={`data:image/png;base64,${img.base64}`}
+                  alt={`${img.plane} slice ${img.sliceIndex}`}
+                  className="w-20 h-20 object-cover"
+                />
+                <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[9px] font-bold text-center py-0.5 uppercase">
+                  {img.plane} #{img.sliceIndex}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="bg-primary/5 p-6 rounded-2xl rounded-tr-none border border-primary/20 text-slate-900 text-left inline-block text-base">
           <p className="leading-relaxed">{message.content}</p>
         </div>

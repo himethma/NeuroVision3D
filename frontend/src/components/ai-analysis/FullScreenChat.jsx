@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../context/ToastContext';
 import ChatMessage from './ChatMessage';
+import AttachSliceModal from './AttachSliceModal';
 
 function normalizeTranscript(baseText, transcriptText) {
   const base = baseText.trim();
@@ -40,6 +41,8 @@ export default function FullScreenChat({
   const { addToast } = useToast();
   const [inputValue, setInputValue] = useState('');
   const [isDictating, setIsDictating] = useState(false);
+  const [isSliceModalOpen, setIsSliceModalOpen] = useState(false);
+  const [attachments, setAttachments] = useState([]);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -235,11 +238,17 @@ export default function FullScreenChat({
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e) => {
-      if (e.key === 'Escape') handleMinimize();
+      if (e.key === 'Escape') {
+        if (isSliceModalOpen) {
+          setIsSliceModalOpen(false);
+        } else {
+          handleMinimize();
+        }
+      }
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, handleMinimize]);
+  }, [isOpen, handleMinimize, isSliceModalOpen]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -269,12 +278,29 @@ export default function FullScreenChat({
 
   const handleSubmit = useCallback(() => {
     if (!inputValue.trim() || isStreaming || isDictationActive) return;
-    onSendMessage(inputValue.trim());
+    const images = attachments.map((a) => ({
+      plane: a.plane,
+      sliceIndex: a.sliceIndex,
+      base64: a.base64,
+    }));
+    onSendMessage(inputValue.trim(), images);
     setInputValue('');
+    setAttachments([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-  }, [inputValue, isStreaming, isDictationActive, onSendMessage]);
+  }, [inputValue, isStreaming, isDictationActive, onSendMessage, attachments]);
+
+  const handleAttachSlice = useCallback((attachment) => {
+    setAttachments((prev) => [
+      ...prev,
+      { ...attachment, id: crypto.randomUUID() },
+    ]);
+  }, []);
+
+  const handleRemoveAttachment = useCallback((id) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  }, []);
 
   const handleKeyDown = useCallback((e) => {
     if (isDictationActive) return;
@@ -384,6 +410,7 @@ export default function FullScreenChat({
           <div className="absolute -top-14 left-0 flex gap-3">
             <button
               className="flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 text-slate-600 text-sm font-bold rounded-full border border-slate-200 shadow-sm transition-all hover:shadow-md"
+              onClick={() => setIsSliceModalOpen(true)}
               type="button"
             >
               <span className="material-symbols-outlined text-[18px] text-primary">add_photo_alternate</span>
@@ -397,6 +424,31 @@ export default function FullScreenChat({
               Reference Report
             </button>
           </div>
+
+          {/* Attachment thumbnails */}
+          {attachments.length > 0 && (
+            <div className="flex gap-2 mb-3 flex-wrap">
+              {attachments.map((att) => (
+                <div key={att.id} className="relative group">
+                  <img
+                    src={`data:image/png;base64,${att.base64}`}
+                    alt={`${att.plane} slice ${att.sliceIndex}`}
+                    className="w-16 h-16 rounded-lg border border-slate-200 object-cover shadow-sm"
+                  />
+                  <div className="absolute -top-1 -right-1 text-[9px] bg-primary text-white px-1 rounded font-bold uppercase">
+                    {att.plane}
+                  </div>
+                  <button
+                    onClick={() => handleRemoveAttachment(att.id)}
+                    className="absolute -top-2 -left-2 size-5 bg-red-500 text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"
+                    type="button"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">close</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Input with gradient glow */}
           <div className="relative group">
@@ -447,6 +499,14 @@ export default function FullScreenChat({
           </div>
         </div>
       </div>
+
+      {/* Attach Slice Modal */}
+      <AttachSliceModal
+        isOpen={isSliceModalOpen}
+        onClose={() => setIsSliceModalOpen(false)}
+        onAttach={handleAttachSlice}
+        sessionId={sessionId}
+      />
     </div>,
     document.body,
   );

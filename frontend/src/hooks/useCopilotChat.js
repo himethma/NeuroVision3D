@@ -24,7 +24,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
   const [error, setError] = useState(null);
   const abortRef = useRef(null);
 
-  const sendMessage = useCallback(async (text) => {
+  const sendMessage = useCallback(async (text, images = []) => {
     if (!text.trim() || !sessionId) return;
 
     // Abort any in-flight stream
@@ -40,7 +40,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
       role: 'user',
       content: text.trim(),
       timestamp: new Date(),
-      images: [],
+      images,
       toolCalls: [],
     };
     setMessages((prev) => [...prev, userMsg]);
@@ -55,6 +55,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
         text.trim(),
         viewMode,
         llmSettings,
+        images,
       );
 
       if (!response.ok) {
