@@ -176,11 +176,15 @@ export default function useVoiceChat(sessionId, viewMode) {
         cleanup();
       };
 
-      // 6. Inactivity timeout (10 seconds, matching Personaplex client)
+      // 6. Inactivity timeout — only applies once the call is active.
+      //    During 'processing', the model is loading system prompts and sends nothing.
       inactivityTimerRef.current = setInterval(() => {
         if (lastMessageTimeRef.current && Date.now() - lastMessageTimeRef.current > 10000) {
-          cleanup();
-          setStatus('ended');
+          // Only timeout if we've already received the handshake
+          if (recorderRef.current) {
+            cleanup();
+            setStatus('ended');
+          }
         }
       }, 500);
 
