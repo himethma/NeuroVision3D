@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional, Literal
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +22,11 @@ from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
+
+# Personaplex voice AI configuration
+PERSONAPLEX_URL = os.getenv("PERSONAPLEX_URL", "ws://localhost:8998")
+PERSONAPLEX_VOICE_PROMPT = os.getenv("PERSONAPLEX_VOICE_PROMPT", "NATF2.pt")
+PERSONAPLEX_SEED = int(os.getenv("PERSONAPLEX_SEED", "-1"))
 
 # Load configuration
 CONFIG_PATH = Path(__file__).parent / "config" / "llm_config.yaml"
@@ -695,6 +700,83 @@ async def clear_chat_history_endpoint(session_id: str):
 
     clear_chat_history(session_id)
     return {"message": "Chat history cleared"}
+
+
+# ==================== VOICE CHAT ENDPOINTS ====================
+
+@app.websocket("/api/voice/{session_id}")
+async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "patient"):
+    """Proxy WebSocket to Personaplex on RunPod for real-time voice conversation.
+
+    The browser connects here; we build a medical context text_prompt from the
+    session's analysis data and open an upstream WebSocket to Personaplex,
+    forwarding all binary frames bidirectionally.
+    """
+    import asyncio
+    import urllib.parse
+    import websockets
+    from services.voice_context import build_voice_text_prompt
+
+    if session_id not in sessions:
+        await ws.close(code=4004, reason="Session not found")
+        return
+
+    session = sessions[session_id]
+    if "analysis_result" not in session:
+        await ws.close(code=4000, reason="Analysis must be complete before voice chat")
+        return
+
+    await ws.accept()
+
+    text_prompt = build_voice_text_prompt(session_id, sessions, view_mode)
+
+    params = urllib.parse.urlencode({
+        "text_prompt": text_prompt,
+        "voice_prompt": PERSONAPLEX_VOICE_PROMPT,
+        "seed": PERSONAPLEX_SEED,
+    })
+    upstream_url = f"{PERSONAPLEX_URL}/api/chat?{params}"
+
+    try:
+        async with websockets.connect(upstream_url, max_size=None) as upstream_ws:
+            async def browser_to_personaplex():
+                """Forward binary frames from the browser to Personaplex."""
+                try:
+                    while True:
+                        data = await ws.receive_bytes()
+                        await upstream_ws.send(data)
+                except WebSocketDisconnect:
+                    pass
+                except Exception:
+                    pass
+
+            async def personaplex_to_browser():
+                """Forward frames from Personaplex back to the browser."""
+                try:
+                    async for message in upstream_ws:
+                        if isinstance(message, bytes):
+                            await ws.send_bytes(message)
+                        else:
+                            await ws.send_text(message)
+                except Exception:
+                    pass
+
+            done, pending = await asyncio.wait(
+                [
+                    asyncio.create_task(browser_to_personaplex()),
+                    asyncio.create_task(personaplex_to_browser()),
+                ],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+    except Exception as e:
+        print(f"Voice proxy error: {e}")
+    finally:
+        try:
+            await ws.close()
+        except Exception:
+            pass
 
 
 # ==================== PROJECT SAVE/LOAD ENDPOINTS ====================

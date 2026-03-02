@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSessionContext } from '../../context/SessionContext';
 import useCopilotChat from '../../hooks/useCopilotChat';
 import FullScreenChat from './FullScreenChat';
+import VoiceChat from './VoiceChat';
 
 export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, analysisResult, viewMode }) {
   const { sessionId, llmSettings } = useSessionContext();
@@ -28,6 +29,7 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
   } = useCopilotChat(sessionId, viewMode, llmSettings);
 
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [isVoiceMode, setIsVoiceMode] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const overlayRef = useRef(null);
 
@@ -196,6 +198,7 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
       <FullScreenChat
         isOpen={isFullScreen}
         onMinimize={() => setIsFullScreen(false)}
+        onStartVoiceCall={() => { setIsFullScreen(false); setIsVoiceMode(true); }}
         messages={messages}
         isStreaming={isStreaming}
         streamingContent={streamingContent}
@@ -203,6 +206,14 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
         onSendMessage={sendMessage}
         suggestedQuestions={suggestedQuestions}
         sessionId={sessionId}
+      />
+
+      {/* Voice call overlay */}
+      <VoiceChat
+        isOpen={isVoiceMode}
+        onClose={() => setIsVoiceMode(false)}
+        sessionId={sessionId}
+        viewMode={viewMode}
       />
     </>
   );

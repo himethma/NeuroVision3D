@@ -30,6 +30,7 @@ function isSpeechRecognitionContextValid() {
 export default function FullScreenChat({
   isOpen,
   onMinimize,
+  onStartVoiceCall,
   messages,
   isStreaming,
   streamingContent,
@@ -334,6 +335,14 @@ export default function FullScreenChat({
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            className="flex items-center gap-2 px-4 py-2 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg border border-green-200 transition-colors text-sm font-medium"
+            onClick={onStartVoiceCall}
+            type="button"
+          >
+            <span className="material-symbols-outlined text-[18px]">call</span>
+            <span>Voice Call</span>
+          </button>
           <button
             className="flex items-center gap-2 px-4 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg border border-slate-200 transition-colors text-sm font-medium"
             onClick={handleMinimize}
