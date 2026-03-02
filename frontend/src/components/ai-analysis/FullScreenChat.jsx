@@ -28,7 +28,6 @@ function isSpeechRecognitionContextValid() {
  */
 export default function FullScreenChat({
   isOpen,
-  onClose,
   onMinimize,
   messages,
   isStreaming,
@@ -114,11 +113,6 @@ export default function FullScreenChat({
     stopDictation(true);
     onMinimize();
   }, [onMinimize, stopDictation]);
-
-  const handleClose = useCallback(() => {
-    stopDictation(true);
-    onClose();
-  }, [onClose, stopDictation]);
 
   const handleMicClick = useCallback(() => {
     if (isDictationActive) {
@@ -321,13 +315,6 @@ export default function FullScreenChat({
           >
             <span className="material-symbols-outlined text-[18px]">dock_to_bottom</span>
             <span>Minimize</span>
-          </button>
-          <button
-            className="flex items-center justify-center size-9 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-100 transition-colors"
-            onClick={handleClose}
-            type="button"
-          >
-            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
       </div>

@@ -195,7 +195,6 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
       {/* Full-screen chat overlay */}
       <FullScreenChat
         isOpen={isFullScreen}
-        onClose={() => setIsFullScreen(false)}
         onMinimize={() => setIsFullScreen(false)}
         messages={messages}
         isStreaming={isStreaming}
