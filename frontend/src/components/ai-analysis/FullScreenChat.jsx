@@ -518,7 +518,7 @@ export default function FullScreenChat({
               </button>
               <textarea
                 ref={textareaRef}
-                className="flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none p-3.5 text-lg text-slate-900 placeholder-slate-400 resize-none max-h-40 min-h-[64px]"
+                className={`flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none p-3.5 text-lg placeholder-slate-400 resize-none max-h-40 min-h-[64px] ${isDictationActive ? 'text-slate-400' : 'text-slate-900'}`}
                 placeholder={placeholderText}
                 rows={1}
                 value={inputValue}

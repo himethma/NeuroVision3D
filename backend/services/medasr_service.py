@@ -97,4 +97,6 @@ def transcribe(audio_array: np.ndarray, sample_rate: int = 48000) -> str:
         outputs = _model.generate(**inputs)
 
     decoded_text = _processor.batch_decode(outputs)[0]
+    # Strip special tokens the model may emit (e.g. </s>, <s>, <pad>)
+    decoded_text = decoded_text.replace("</s>", "").replace("<s>", "").replace("<pad>", "")
     return decoded_text.strip()
