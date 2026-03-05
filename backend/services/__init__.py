@@ -8,4 +8,5 @@
 # - nesvor_reconstruction: NeSVoR INR-based 3D reconstruction
 # - modality_registration: Multi-modality image registration
 # - project_service: Project save/load with .nvis format
+# - medasr_service: Medical ASR transcription using Google MedASR Conformer
 

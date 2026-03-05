@@ -26,6 +26,9 @@ backend/NeSVoR/
 # Ignore NeSVoR model checkpoints
 models/nesvor/
 
+# Ignore MedASR model
+models/MedASR/
+
 # Ignore development configuration files
 dev.config.json
 

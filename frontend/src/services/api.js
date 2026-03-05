@@ -118,6 +118,18 @@ export const sendChatMessage = (sessionId, message, viewMode, llmSettings, image
 
 export const clearChatHistory = (sessionId) => api.delete(`/chat/${sessionId}/history`);
 
+// MedASR transcription endpoint
+export const transcribeAudio = async (audioBuffer, sampleRate, signal) => {
+    const blob = new Blob([audioBuffer], { type: 'application/octet-stream' });
+    const formData = new FormData();
+    formData.append('audio', blob, 'audio.pcm');
+
+    return api.post(`/transcribe?sample_rate=${sampleRate}`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        signal,
+    });
+};
+
 // Session management
 export const deleteSession = async (sessionId) => {
     return api.delete(`/session/${sessionId}`);

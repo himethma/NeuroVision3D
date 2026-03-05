@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional, Literal
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -98,6 +98,16 @@ async def lifespan(app: FastAPI):
         print("Model loaded successfully!")
     except Exception as e:
         print(f"Warning: Could not load model: {e}")
+
+    # Startup: Load the MedASR transcription model
+    from services.medasr_service import load_model as load_medasr
+    print("Loading MedASR model...")
+    try:
+        load_medasr()
+        print("MedASR model loaded successfully!")
+    except Exception as e:
+        print(f"Warning: Could not load MedASR model: {e}")
+
     yield
     # Shutdown: Cleanup
     print("Shutting down...")
@@ -777,6 +787,36 @@ async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "pat
             await ws.close()
         except Exception:
             pass
+
+
+# ==================== MEDASR TRANSCRIPTION ENDPOINT ====================
+
+@app.post("/api/transcribe")
+async def transcribe_audio(
+    audio: UploadFile = File(...),
+    sample_rate: int = Query(48000, description="Sample rate of the raw PCM float32 audio"),
+):
+    """Transcribe raw PCM float32 audio using the local MedASR model."""
+    import numpy as np
+    from services.medasr_service import transcribe
+
+    audio_bytes = await audio.read()
+    if len(audio_bytes) < 4:
+        raise HTTPException(status_code=400, detail="Audio data is empty or too short")
+
+    audio_array = np.frombuffer(audio_bytes, dtype=np.float32)
+    if audio_array.size == 0:
+        raise HTTPException(status_code=400, detail="Audio data is empty")
+
+    import asyncio
+    try:
+        loop = asyncio.get_event_loop()
+        text = await loop.run_in_executor(None, transcribe, audio_array, sample_rate)
+    except Exception as e:
+        print(f"[MedASR] Transcription error: {e}")
+        raise HTTPException(status_code=500, detail="Transcription failed")
+
+    return {"text": text}
 
 
 # ==================== PROJECT SAVE/LOAD ENDPOINTS ====================

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../context/ToastContext';
+import { transcribeAudio } from '../../services/api';
 import ChatMessage from './ChatMessage';
 import AttachSliceModal from './AttachSliceModal';
 
@@ -13,14 +14,19 @@ function normalizeTranscript(baseText, transcriptText) {
   return `${base} ${transcript}`;
 }
 
-function getSpeechRecognitionCtor() {
-  if (typeof window === 'undefined') return null;
-  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
-}
-
-function isSpeechRecognitionContextValid() {
-  if (typeof window === 'undefined') return false;
-  return window.isSecureContext;
+/**
+ * Concatenate an array of Float32Arrays into a single Float32Array.
+ */
+function concatFloat32Arrays(chunks) {
+  if (chunks.length === 0) return new Float32Array(0);
+  const totalLength = chunks.reduce((sum, c) => sum + c.length, 0);
+  const result = new Float32Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
 }
 
 /**
@@ -42,14 +48,24 @@ export default function FullScreenChat({
   const { addToast } = useToast();
   const [inputValue, setInputValue] = useState('');
   const [isDictating, setIsDictating] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [isSliceModalOpen, setIsSliceModalOpen] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
-  const recognitionRef = useRef(null);
+
+  // MedASR audio recording refs
+  const audioContextRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const sourceNodeRef = useRef(null);
+  const processorNodeRef = useRef(null);
+  const gainNodeRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const sampleRateRef = useRef(48000);
   const dictationBaseRef = useRef('');
-  const finalTranscriptRef = useRef('');
-  const manualStopRef = useRef(false);
+  const transcriptionIntervalRef = useRef(null);
+  const pendingRequestRef = useRef(null);
+
   const isDictationActive = isDictating;
 
   const resizeTextarea = useCallback(() => {
@@ -59,180 +75,194 @@ export default function FullScreenChat({
     ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
   }, []);
 
-  const clearRecognitionHandlers = useCallback(() => {
-    const recognition = recognitionRef.current;
-    if (!recognition) return;
-    recognition.onresult = null;
-    recognition.onerror = null;
-    recognition.onend = null;
-  }, []);
-
-  const disposeRecognition = useCallback(() => {
-    const recognition = recognitionRef.current;
-    if (!recognition) return;
-    manualStopRef.current = true;
-
-    try {
-      recognition.abort();
-    } catch {
-      // ignore cleanup errors
+  // ── Send accumulated audio to MedASR backend for transcription ──────────
+  const sendForTranscription = useCallback(async (isFinal = false) => {
+    // Cancel any in-flight interim request
+    if (pendingRequestRef.current) {
+      pendingRequestRef.current.abort();
+      pendingRequestRef.current = null;
     }
 
-    clearRecognitionHandlers();
-    recognitionRef.current = null;
-    manualStopRef.current = false;
-  }, [clearRecognitionHandlers]);
-
-  const stopDictation = useCallback((forceAbort = false) => {
-    const recognition = recognitionRef.current;
-    if (!recognition) {
-      setIsDictating(false);
-      manualStopRef.current = false;
+    const samples = concatFloat32Arrays(audioChunksRef.current);
+    if (samples.length === 0) {
+      if (isFinal) setIsTranscribing(false);
       return;
     }
 
-    manualStopRef.current = true;
-    setIsDictating(false);
+    const controller = new AbortController();
+    pendingRequestRef.current = controller;
 
     try {
-      if (forceAbort) {
-        recognition.abort();
-      } else {
-        recognition.stop();
+      if (isFinal) setIsTranscribing(true);
+      const response = await transcribeAudio(
+        samples.buffer,
+        sampleRateRef.current,
+        controller.signal,
+      );
+
+      if (!controller.signal.aborted && response?.data?.text) {
+        setInputValue(normalizeTranscript(dictationBaseRef.current, response.data.text));
       }
-    } catch {
-      clearRecognitionHandlers();
-      recognitionRef.current = null;
-      manualStopRef.current = false;
+    } catch (err) {
+      if (err.name === 'AbortError' || err.name === 'CanceledError') return;
+      if (isFinal) {
+        addToast('Transcription failed. Please try again.', 'warning', 5000);
+      }
+    } finally {
+      if (pendingRequestRef.current === controller) {
+        pendingRequestRef.current = null;
+      }
+      if (isFinal) setIsTranscribing(false);
+    }
+  }, [addToast]);
+
+  // ── Tear down audio nodes without triggering a final transcription ──────
+  const disposeAudioRecording = useCallback(() => {
+    if (pendingRequestRef.current) {
+      pendingRequestRef.current.abort();
+      pendingRequestRef.current = null;
     }
 
-    if (forceAbort) {
-      clearRecognitionHandlers();
-      recognitionRef.current = null;
-      manualStopRef.current = false;
+    if (transcriptionIntervalRef.current) {
+      clearInterval(transcriptionIntervalRef.current);
+      transcriptionIntervalRef.current = null;
     }
-  }, [clearRecognitionHandlers]);
+
+    if (processorNodeRef.current) {
+      processorNodeRef.current.disconnect();
+      processorNodeRef.current.onaudioprocess = null;
+      processorNodeRef.current = null;
+    }
+    if (sourceNodeRef.current) {
+      sourceNodeRef.current.disconnect();
+      sourceNodeRef.current = null;
+    }
+    if (gainNodeRef.current) {
+      gainNodeRef.current.disconnect();
+      gainNodeRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+
+    audioChunksRef.current = [];
+    setIsDictating(false);
+    setIsTranscribing(false);
+  }, []);
+
+  // ── Stop dictation gracefully and send final audio for transcription ────
+  const stopDictation = useCallback(() => {
+    if (transcriptionIntervalRef.current) {
+      clearInterval(transcriptionIntervalRef.current);
+      transcriptionIntervalRef.current = null;
+    }
+
+    if (processorNodeRef.current) {
+      processorNodeRef.current.disconnect();
+      processorNodeRef.current.onaudioprocess = null;
+      processorNodeRef.current = null;
+    }
+    if (sourceNodeRef.current) {
+      sourceNodeRef.current.disconnect();
+      sourceNodeRef.current = null;
+    }
+    if (gainNodeRef.current) {
+      gainNodeRef.current.disconnect();
+      gainNodeRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+
+    setIsDictating(false);
+
+    // Fire final transcription (uses sampleRateRef + audioChunksRef which are still populated)
+    sendForTranscription(true);
+  }, [sendForTranscription]);
 
   const handleMinimize = useCallback(() => {
-    stopDictation(true);
+    disposeAudioRecording();
     onMinimize();
-  }, [onMinimize, stopDictation]);
+  }, [onMinimize, disposeAudioRecording]);
 
-  const handleMicClick = useCallback(() => {
+  // ── Mic button: start / stop MedASR-backed dictation ────────────────────
+  const handleMicClick = useCallback(async () => {
     if (isDictationActive) {
       stopDictation();
       return;
     }
 
-    if (isStreaming) {
-      addToast('Wait for the current AI response to finish before starting dictation.', 'info', 4000);
+    if (isStreaming || isTranscribing) {
+      addToast('Please wait for the current operation to finish.', 'info', 4000);
       return;
     }
-
-    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
-    if (!SpeechRecognitionCtor) {
-      addToast('Voice dictation is not supported in this browser. Use Chrome or Edge.', 'warning', 6000);
-      return;
-    }
-
-    if (!isSpeechRecognitionContextValid()) {
-      addToast('Voice dictation requires a secure context. Open this app on HTTPS or localhost.', 'warning', 7000);
-      return;
-    }
-
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      addToast('You appear offline. Voice dictation in Chrome/Edge requires an internet connection.', 'warning', 7000);
-      return;
-    }
-
-    const recognition = new SpeechRecognitionCtor();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-    recognition.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
-
-    dictationBaseRef.current = inputValue;
-    finalTranscriptRef.current = '';
-    manualStopRef.current = false;
-    recognitionRef.current = recognition;
-
-    recognition.onresult = (event) => {
-      let interimTranscript = '';
-
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const result = event.results[i];
-        const chunk = result?.[0]?.transcript?.trim();
-        if (!chunk) continue;
-
-        if (result.isFinal) {
-          finalTranscriptRef.current = [finalTranscriptRef.current, chunk]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-        } else {
-          interimTranscript = [interimTranscript, chunk]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-        }
-      }
-
-      const mergedTranscript = [finalTranscriptRef.current, interimTranscript]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-      setInputValue(normalizeTranscript(dictationBaseRef.current, mergedTranscript));
-    };
-
-    recognition.onerror = (event) => {
-      const intentionalStop = manualStopRef.current;
-      if (intentionalStop && event.error === 'aborted') return;
-
-      if (!intentionalStop) {
-        switch (event.error) {
-          case 'not-allowed':
-          case 'service-not-allowed':
-            addToast('Microphone permission was denied. Enable microphone access to use dictation.', 'warning', 6000);
-            break;
-          case 'audio-capture':
-            addToast('No microphone was detected. Connect a microphone and try again.', 'warning', 6000);
-            break;
-          case 'no-speech':
-            addToast('No speech was detected. Try speaking a bit louder and closer to the microphone.', 'info', 5000);
-            break;
-          case 'network':
-            addToast('Dictation network error. Browser speech service is unreachable. Check VPN/firewall/proxy/ad-blockers. (localhost over HTTP is valid.)', 'warning', 7000);
-            break;
-          default:
-            addToast('Voice dictation failed. Please try again.', 'warning', 5000);
-        }
-      }
-    };
-
-    recognition.onend = () => {
-      setIsDictating(false);
-      manualStopRef.current = false;
-      clearRecognitionHandlers();
-      recognitionRef.current = null;
-    };
 
     try {
-      recognition.start();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      const source = audioCtx.createMediaStreamSource(stream);
+      // ScriptProcessorNode needs to be connected to destination to fire,
+      // so route through a zero-gain node to keep speakers silent.
+      const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0;
+
+      audioChunksRef.current = [];
+      sampleRateRef.current = audioCtx.sampleRate;
+
+      processor.onaudioprocess = (e) => {
+        const channelData = e.inputBuffer.getChannelData(0);
+        audioChunksRef.current.push(new Float32Array(channelData));
+      };
+
+      source.connect(processor);
+      processor.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      audioContextRef.current = audioCtx;
+      mediaStreamRef.current = stream;
+      sourceNodeRef.current = source;
+      processorNodeRef.current = processor;
+      gainNodeRef.current = gain;
+      dictationBaseRef.current = inputValue;
+
       setIsDictating(true);
-    } catch {
-      clearRecognitionHandlers();
-      recognitionRef.current = null;
-      manualStopRef.current = false;
-      setIsDictating(false);
-      addToast('Could not start voice dictation. Please try again.', 'warning', 5000);
+
+      // Periodically send accumulated audio for interim transcription
+      transcriptionIntervalRef.current = setInterval(() => {
+        sendForTranscription(false);
+      }, 4000);
+    } catch (err) {
+      if (err.name === 'NotAllowedError') {
+        addToast('Microphone permission was denied. Enable microphone access to use dictation.', 'warning', 6000);
+      } else if (err.name === 'NotFoundError') {
+        addToast('No microphone was detected. Connect a microphone and try again.', 'warning', 6000);
+      } else {
+        addToast('Could not start voice dictation. Please try again.', 'warning', 5000);
+      }
     }
   }, [
     isDictationActive,
     stopDictation,
     isStreaming,
+    isTranscribing,
     addToast,
     inputValue,
-    clearRecognitionHandlers,
+    sendForTranscription,
   ]);
 
   // Escape key handler
@@ -261,24 +291,24 @@ export default function FullScreenChat({
     resizeTextarea();
   }, [inputValue, resizeTextarea]);
 
-  // Stop active browser recognition when overlay closes.
+  // Stop active recording when overlay closes.
   useEffect(() => {
     if (!isOpen) {
-      disposeRecognition();
+      disposeAudioRecording();
     }
-  }, [isOpen, disposeRecognition]);
+  }, [isOpen, disposeAudioRecording]);
 
   // Cleanup on unmount.
   useEffect(() => () => {
-    disposeRecognition();
-  }, [disposeRecognition]);
+    disposeAudioRecording();
+  }, [disposeAudioRecording]);
 
   const handleTextareaChange = useCallback((e) => {
     setInputValue(e.target.value);
   }, []);
 
   const handleSubmit = useCallback(() => {
-    if (!inputValue.trim() || isStreaming || isDictationActive) return;
+    if (!inputValue.trim() || isStreaming || isDictationActive || isTranscribing) return;
     const images = attachments.map((a) => ({
       plane: a.plane,
       sliceIndex: a.sliceIndex,
@@ -290,7 +320,7 @@ export default function FullScreenChat({
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-  }, [inputValue, isStreaming, isDictationActive, onSendMessage, attachments]);
+  }, [inputValue, isStreaming, isDictationActive, isTranscribing, onSendMessage, attachments]);
 
   const handleAttachSlice = useCallback((attachment) => {
     setAttachments((prev) => [
@@ -304,17 +334,21 @@ export default function FullScreenChat({
   }, []);
 
   const handleKeyDown = useCallback((e) => {
-    if (isDictationActive) return;
+    if (isDictationActive || isTranscribing) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
     }
-  }, [isDictationActive, handleSubmit]);
+  }, [isDictationActive, isTranscribing, handleSubmit]);
 
   if (!isOpen) return null;
 
   const showEmptyState = messages.length === 0 && !isStreaming;
   const micLabel = isDictationActive ? 'Stop dictation' : 'Start dictation';
+
+  let placeholderText = 'Ask follow-up questions...';
+  if (isDictationActive) placeholderText = 'Listening\u2026';
+  if (isTranscribing) placeholderText = 'Transcribing\u2026';
 
   return createPortal(
     <div className="fixed inset-0 z-50 bg-slate-50 font-display text-slate-900 flex flex-col overflow-hidden">
@@ -329,7 +363,7 @@ export default function FullScreenChat({
             <div className="flex items-center gap-2 mt-0.5">
               <span className="size-2 bg-green-500 rounded-full animate-pulse" />
               <span className="text-slate-500 text-sm font-medium">
-                Online{sessionId ? ` • Context: Session #${sessionId.slice(0, 8)}` : ''}
+                Online{sessionId ? ` \u2022 Context: Session #${sessionId.slice(0, 8)}` : ''}
               </span>
             </div>
           </div>
@@ -469,28 +503,33 @@ export default function FullScreenChat({
                 className={`p-3 transition-colors rounded-xl flex-none ${
                   isDictationActive
                     ? 'text-red-600 bg-red-50 hover:bg-red-100'
-                    : 'text-slate-400 hover:text-primary hover:bg-slate-50'
+                    : isTranscribing
+                      ? 'text-amber-600 bg-amber-50 cursor-wait'
+                      : 'text-slate-400 hover:text-primary hover:bg-slate-50'
                 }`}
                 onClick={handleMicClick}
-                title={micLabel}
+                disabled={isTranscribing}
+                title={isTranscribing ? 'Transcribing...' : micLabel}
                 type="button"
               >
-                <span className={`material-symbols-outlined text-2xl ${isDictationActive ? 'animate-pulse' : ''}`}>mic</span>
+                <span className={`material-symbols-outlined text-2xl ${isDictationActive ? 'animate-pulse' : ''}`}>
+                  {isTranscribing ? 'hourglass_top' : 'mic'}
+                </span>
               </button>
               <textarea
                 ref={textareaRef}
                 className="flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none p-3.5 text-lg text-slate-900 placeholder-slate-400 resize-none max-h-40 min-h-[64px]"
-                placeholder={isDictationActive ? 'Listening…' : 'Ask follow-up questions...'}
+                placeholder={placeholderText}
                 rows={1}
                 value={inputValue}
                 onChange={handleTextareaChange}
                 onKeyDown={handleKeyDown}
-                disabled={isStreaming || isDictationActive}
+                disabled={isStreaming || isDictationActive || isTranscribing}
               />
               <button
                 className="bg-primary hover:bg-blue-600 text-white rounded-xl px-8 py-3.5 text-base font-bold transition-all flex items-center gap-2 shadow-lg shadow-primary/30 hover:shadow-primary/40 mb-1 flex-none transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 onClick={handleSubmit}
-                disabled={!inputValue.trim() || isStreaming || isDictationActive}
+                disabled={!inputValue.trim() || isStreaming || isDictationActive || isTranscribing}
                 type="button"
               >
                 <span>Ask AI</span>
