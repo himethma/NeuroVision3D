@@ -77,6 +77,24 @@ If patch application fails:
 git am --abort
 ```
 
+### 1b. Download MedASR Model (Hugging Face CLI)
+
+From the NeuroVision repository root, download MedASR into the local `models/` directory:
+
+```bash
+# Install HF CLI if needed (pip)
+pip install -U "huggingface_hub[cli]"
+
+# Install HF CLI if needed (Homebrew)
+brew install hf
+
+# Authenticate with Hugging Face
+hf auth login
+
+# Download model files to NeuroVision/models/medasr
+hf download google/medasr --local-dir ./models/medasr
+```
+
 ### 2. Backend Setup
 ```bash
 cd backend

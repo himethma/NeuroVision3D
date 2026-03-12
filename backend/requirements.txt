@@ -14,7 +14,7 @@ opencv-python-headless>=4.8.0
 scikit-image>=0.22.0
 torch>=2.0.0
 SimpleITK>=2.0.0
-#pyradiomics>=3.0.0 # ARM64 - install from source: pip install -e git+https://github.com/AIM-Harvard/pyradiomics.git#egg=pyradiomics
+# pyradiomics>=3.0.0 # ARM64 - install from source: pip install -e git+https://github.com/AIM-Harvard/pyradiomics.git#egg=pyradiomics
 matplotlib>=3.7.0
 langchain>=0.3.0
 langchain-openai>=0.3.0
