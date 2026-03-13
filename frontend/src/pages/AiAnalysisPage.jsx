@@ -13,8 +13,9 @@ import {
 import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatient from '../components/ai-analysis/AiAnalysisPatient';
 import AiAnalysisRadiologist from '../components/ai-analysis/AiAnalysisRadiologist';
+import ExportReportModal from '../components/ai-analysis/ExportReportModal';
 
-function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, startAnalysis, canRunAnalysis, isAnalyzing, hasValidResult }) {
+function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, startAnalysis, canRunAnalysis, isAnalyzing, hasValidResult, onExportReport }) {
   const navigate = useNavigate();
   return (
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
@@ -82,7 +83,12 @@ function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, sta
           <Save size={16} className="mr-2" />
           Save Project
         </button>
-        <button className="flex items-center justify-center rounded-lg h-9 px-4 bg-primary hover:bg-blue-600 text-white text-sm font-bold leading-normal transition-colors shadow-lg shadow-blue-500/20">
+        <button
+          className="flex items-center justify-center rounded-lg h-9 px-4 bg-primary hover:bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold leading-normal transition-colors shadow-lg shadow-blue-500/20"
+          onClick={onExportReport}
+          disabled={!hasValidResult}
+          title={hasValidResult ? 'Export PDF report' : 'Run analysis first'}
+        >
           <Download size={16} className="mr-2" />
           Export Report
         </button>
@@ -108,6 +114,7 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
   }, [sessionId, navigate]);
 
   const [viewMode, setViewMode] = useState('patient');
+  const [showExportModal, setShowExportModal] = useState(false);
   const canSaveProject = !!sessionId && ['segmentation_complete', 'analysis_complete', 'complete'].includes(status);
   const hasValidResult = analysisResult?.schema_version === 'backend_radiomics_v1';
   const isAnalyzing = status === 'analyzing';
@@ -124,6 +131,7 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
         canRunAnalysis={canRunAnalysis}
         isAnalyzing={isAnalyzing}
         hasValidResult={hasValidResult}
+        onExportReport={() => setShowExportModal(true)}
       />
       <main className="flex-1 overflow-hidden relative">
         {!hasValidResult ? (
@@ -189,6 +197,12 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
           </div>
         )}
       </main>
+
+      <ExportReportModal
+        isOpen={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        analysisResult={analysisResult}
+      />
     </div>
   );
 }
