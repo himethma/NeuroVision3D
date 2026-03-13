@@ -94,12 +94,16 @@ export const getAnalysisResult = async (sessionId) => {
 };
 
 // Chat endpoints (uses raw fetch for SSE streaming support)
-export const sendChatMessage = (sessionId, message, viewMode, llmSettings, images = []) => {
+export const sendChatMessage = (sessionId, message, viewMode, llmSettings, images = [], conversationId = null) => {
     const body = {
         message,
         view_mode: viewMode,
         llm_settings: llmSettings,
     };
+
+    if (conversationId) {
+        body.conversation_id = conversationId;
+    }
 
     if (images.length > 0) {
         body.images = images.map((img) => ({
@@ -117,6 +121,15 @@ export const sendChatMessage = (sessionId, message, viewMode, llmSettings, image
 };
 
 export const clearChatHistory = (sessionId) => api.delete(`/chat/${sessionId}/history`);
+
+export const getChatConversations = (sessionId) =>
+    api.get(`/chat/${sessionId}/conversations`);
+
+export const getChatConversation = (sessionId, convId) =>
+    api.get(`/chat/${sessionId}/conversations/${convId}`);
+
+export const deleteChatConversation = (sessionId, convId) =>
+    api.delete(`/chat/${sessionId}/conversations/${convId}`);
 
 // MedASR transcription endpoint
 export const transcribeAudio = async (audioBuffer, sampleRate, signal) => {

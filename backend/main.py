@@ -70,6 +70,7 @@ class AnalyzeRequest(BaseModel):
 class ChatRequest(BaseModel):
     message: str
     view_mode: Literal['patient', 'radiologist'] = 'patient'
+    conversation_id: Optional[str] = None
     llm_settings: Optional[LlmSettingsRequest] = None
 
 
@@ -690,6 +691,7 @@ async def chat_with_copilot(session_id: str, body: ChatRequest):
             results_dir=RESULTS_DIR,
             config=effective_config,
             view_mode=body.view_mode,
+            conversation_id=body.conversation_id,
         ),
         media_type="text/event-stream",
         headers={
@@ -700,16 +702,52 @@ async def chat_with_copilot(session_id: str, body: ChatRequest):
     )
 
 
-@app.delete("/api/chat/{session_id}/history")
-async def clear_chat_history_endpoint(session_id: str):
-    """Clear chat history for a session."""
-    from services.chat_agent import clear_chat_history
+@app.get("/api/chat/{session_id}/conversations")
+async def list_conversations(session_id: str):
+    """List all conversations for a session."""
+    from services.chat_agent import get_conversation_list
 
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    clear_chat_history(session_id)
-    return {"message": "Chat history cleared"}
+    convs = get_conversation_list(session_id, RESULTS_DIR)
+    return {"conversations": convs}
+
+
+@app.get("/api/chat/{session_id}/conversations/{conv_id}")
+async def get_conversation(session_id: str, conv_id: str):
+    """Get messages for a specific conversation."""
+    from services.chat_agent import get_conv_messages_serialized
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    messages = get_conv_messages_serialized(session_id, conv_id, RESULTS_DIR)
+    return {"conversation_id": conv_id, "messages": messages}
+
+
+@app.delete("/api/chat/{session_id}/conversations/{conv_id}")
+async def delete_conversation(session_id: str, conv_id: str):
+    """Delete a specific conversation."""
+    from services.chat_agent import clear_conversation
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    clear_conversation(session_id, conv_id, RESULTS_DIR)
+    return {"message": "Conversation deleted"}
+
+
+@app.delete("/api/chat/{session_id}/history")
+async def clear_chat_history_endpoint(session_id: str):
+    """Clear all conversations for a session."""
+    from services.chat_agent import clear_all_conversations
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    clear_all_conversations(session_id, RESULTS_DIR)
+    return {"message": "All chat history cleared"}
 
 
 # ==================== VOICE CHAT ENDPOINTS ====================
@@ -1025,10 +1063,13 @@ async def get_reconstruction_status(session_id: str):
 @app.delete("/api/session/{session_id}")
 async def delete_session(session_id: str):
     """Delete a session and its files"""
-    from services.chat_agent import clear_chat_history
+    from services.chat_agent import clear_all_conversations
 
     if session_id not in sessions:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    # Clear chat from memory first (before results dir is removed)
+    clear_all_conversations(session_id)
 
     # Remove files
     upload_path = UPLOAD_DIR / session_id
@@ -1039,7 +1080,6 @@ async def delete_session(session_id: str):
     if results_path.exists():
         shutil.rmtree(results_path)
 
-    clear_chat_history(session_id)
     del sessions[session_id]
     
     return {"message": "Session deleted successfully"}

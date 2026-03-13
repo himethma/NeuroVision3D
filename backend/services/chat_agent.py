@@ -3,15 +3,28 @@ Chat Agent Service
 LangChain-based conversational AI agent for the NeuroVision Copilot chat.
 Provides streaming SSE responses with access to analysis results and an
 MRI slice annotation tool.
+
+History model (multi-conversation):
+  chat_store[session_id][conv_id] = {
+      "id": str,
+      "mode": "patient" | "radiologist",
+      "title": str,          # derived from first user message
+      "created_at": str,     # ISO timestamp
+      "messages": [LangChain message, ...],
+  }
+
+Disk layout:  results/{session_id}/chats/{conv_id}.json
 """
 
 import os
 import re
 import json
+import uuid
 import base64
 from io import BytesIO
 from pathlib import Path
 from typing import Dict, Any, List, Optional, AsyncGenerator
+from datetime import datetime, timezone
 
 import numpy as np
 import nibabel as nib
@@ -30,28 +43,229 @@ from langgraph.prebuilt import create_react_agent
 
 load_dotenv()
 
-# ── In-memory chat history store ──────────────────────────────────────────
+# ── Multi-conversation store ──────────────────────────────────────────────
+# chat_store[session_id][conv_id] = {id, mode, title, created_at, messages}
+
+chat_store: Dict[str, Dict[str, dict]] = {}
+
+# Track which sessions have been loaded from disk
+_disk_loaded: set = set()
 
 MAX_HISTORY_MESSAGES = 50
 
-chat_histories: Dict[str, list] = {}
 
+# ── Disk helpers ──────────────────────────────────────────────────────────
+
+def _conv_dir(session_id: str, results_dir: Path) -> Path:
+    """Return the chats directory for a session."""
+    d = results_dir / session_id / "chats"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _conv_path(session_id: str, conv_id: str, results_dir: Path) -> Path:
+    return _conv_dir(session_id, results_dir) / f"{conv_id}.json"
+
+
+def _msg_to_dict(msg) -> dict:
+    """Serialize a LangChain message to a plain dict."""
+    role = "user" if isinstance(msg, HumanMessage) else "assistant"
+    # timestamp stored in additional_kwargs if present
+    ts = getattr(msg, "additional_kwargs", {}).get("timestamp", "")
+    return {"role": role, "content": msg.content, "timestamp": ts}
+
+
+def _dict_to_msg(d: dict):
+    """Deserialize a plain dict back to a LangChain message."""
+    ts = d.get("timestamp", "")
+    kwargs = {"timestamp": ts} if ts else {}
+    if d["role"] == "user":
+        return HumanMessage(content=d["content"], additional_kwargs=kwargs)
+    return AIMessage(content=d["content"], additional_kwargs=kwargs)
+
+
+def _save_conv_to_disk(session_id: str, conv_id: str, results_dir: Path):
+    """Serialize a single conversation to its JSON file."""
+    if session_id not in chat_store or conv_id not in chat_store[session_id]:
+        return
+    conv = chat_store[session_id][conv_id]
+    serialized = {
+        "id": conv["id"],
+        "mode": conv["mode"],
+        "title": conv["title"],
+        "created_at": conv["created_at"],
+        "messages": [_msg_to_dict(m) for m in conv["messages"]],
+    }
+    path = _conv_path(session_id, conv_id, results_dir)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(serialized, f, ensure_ascii=False, indent=2)
+
+
+def _load_all_from_disk(session_id: str, results_dir: Path):
+    """Load all conversations from disk for a session (lazy, called once)."""
+    if session_id in _disk_loaded:
+        return
+    _disk_loaded.add(session_id)
+    conv_directory = results_dir / session_id / "chats"
+    if not conv_directory.exists():
+        return
+    if session_id not in chat_store:
+        chat_store[session_id] = {}
+    for path in sorted(conv_directory.glob("*.json")):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            conv_id = data.get("id", path.stem)
+            chat_store[session_id][conv_id] = {
+                "id": conv_id,
+                "mode": data.get("mode", "patient"),
+                "title": data.get("title", "Conversation"),
+                "created_at": data.get("created_at", ""),
+                "messages": [_dict_to_msg(m) for m in data.get("messages", [])],
+            }
+        except Exception as e:
+            print(f"[chat_agent] Failed to load conversation {path}: {e}")
+
+
+# ── Conversation management ───────────────────────────────────────────────
+
+def create_conversation(session_id: str, mode: str, results_dir: Path) -> str:
+    """Create a new conversation for a session and persist it."""
+    _load_all_from_disk(session_id, results_dir)
+    if session_id not in chat_store:
+        chat_store[session_id] = {}
+    conv_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    chat_store[session_id][conv_id] = {
+        "id": conv_id,
+        "mode": mode,
+        "title": "New conversation",
+        "created_at": now,
+        "messages": [],
+    }
+    _save_conv_to_disk(session_id, conv_id, results_dir)
+    return conv_id
+
+
+def get_conversation_list(session_id: str, results_dir: Path) -> list:
+    """Return list of conversation summaries for a session, newest first."""
+    _load_all_from_disk(session_id, results_dir)
+    convs = chat_store.get(session_id, {}).values()
+    result = [
+        {
+            "id": c["id"],
+            "mode": c["mode"],
+            "title": c["title"],
+            "created_at": c["created_at"],
+            "message_count": len(c["messages"]),
+        }
+        for c in convs
+    ]
+    result.sort(key=lambda x: x["created_at"], reverse=True)
+    return result
+
+
+def get_conv_messages_serialized(
+    session_id: str, conv_id: str, results_dir: Path
+) -> list:
+    """Return serialized messages for one conversation."""
+    _load_all_from_disk(session_id, results_dir)
+    conv = chat_store.get(session_id, {}).get(conv_id)
+    if not conv:
+        return []
+    return [_msg_to_dict(m) for m in conv["messages"]]
+
+
+def get_all_convs_serialized(session_id: str, results_dir: Path) -> dict:
+    """Serialize all conversations to plain dicts (for .nvis export)."""
+    _load_all_from_disk(session_id, results_dir)
+    result = {}
+    for conv_id, conv in chat_store.get(session_id, {}).items():
+        result[conv_id] = {
+            "id": conv["id"],
+            "mode": conv["mode"],
+            "title": conv["title"],
+            "created_at": conv["created_at"],
+            "messages": [_msg_to_dict(m) for m in conv["messages"]],
+        }
+    return result
+
+
+def restore_from_export(session_id: str, export: dict, results_dir: Path):
+    """Re-hydrate conversations from a .nvis export dict."""
+    if session_id not in chat_store:
+        chat_store[session_id] = {}
+    _disk_loaded.add(session_id)  # prevent overwrite by lazy load
+    for conv_id, data in export.items():
+        chat_store[session_id][conv_id] = {
+            "id": conv_id,
+            "mode": data.get("mode", "patient"),
+            "title": data.get("title", "Conversation"),
+            "created_at": data.get("created_at", ""),
+            "messages": [_dict_to_msg(m) for m in data.get("messages", [])],
+        }
+        _save_conv_to_disk(session_id, conv_id, results_dir)
+
+
+def append_to_history(session_id: str, conv_id: str, message, results_dir: Path):
+    """Append a message to a conversation and persist to disk."""
+    if session_id not in chat_store or conv_id not in chat_store[session_id]:
+        return
+    conv = chat_store[session_id][conv_id]
+    # Set timestamp on the message via additional_kwargs
+    ts = datetime.now(timezone.utc).isoformat()
+    if not hasattr(message, "additional_kwargs"):
+        message.additional_kwargs = {}
+    message.additional_kwargs["timestamp"] = ts
+
+    conv["messages"].append(message)
+
+    # Auto-title: derive from first user message
+    if conv["title"] == "New conversation" and isinstance(message, HumanMessage):
+        words = message.content.split()
+        conv["title"] = " ".join(words[:6]) + ("…" if len(words) > 6 else "")
+
+    # Cap history length
+    if len(conv["messages"]) > MAX_HISTORY_MESSAGES:
+        conv["messages"] = conv["messages"][-MAX_HISTORY_MESSAGES:]
+
+    _save_conv_to_disk(session_id, conv_id, results_dir)
+
+
+def clear_conversation(session_id: str, conv_id: str, results_dir: Path):
+    """Delete a single conversation from memory and disk."""
+    if session_id in chat_store and conv_id in chat_store[session_id]:
+        del chat_store[session_id][conv_id]
+    path = _conv_path(session_id, conv_id, results_dir)
+    if path.exists():
+        path.unlink()
+
+
+def clear_all_conversations(session_id: str, results_dir: Optional[Path] = None):
+    """Delete all conversations for a session from memory and disk."""
+    chat_store.pop(session_id, None)
+    _disk_loaded.discard(session_id)
+    if results_dir is not None:
+        conv_directory = results_dir / session_id / "chats"
+        if conv_directory.exists():
+            import shutil
+            shutil.rmtree(conv_directory)
+
+
+# ── Legacy shims (keep backward compat with older main.py call sites) ────
 
 def get_chat_history(session_id: str) -> list:
-    return chat_histories.get(session_id, [])
-
-
-def append_to_history(session_id: str, message):
-    if session_id not in chat_histories:
-        chat_histories[session_id] = []
-    chat_histories[session_id].append(message)
-    # Cap history
-    if len(chat_histories[session_id]) > MAX_HISTORY_MESSAGES:
-        chat_histories[session_id] = chat_histories[session_id][-MAX_HISTORY_MESSAGES:]
+    """Legacy: return most recent conversation messages as LangChain list."""
+    convs = chat_store.get(session_id, {})
+    if not convs:
+        return []
+    latest = max(convs.values(), key=lambda c: c["created_at"])
+    return latest["messages"]
 
 
 def clear_chat_history(session_id: str):
-    chat_histories.pop(session_id, None)
+    """Legacy: clear in-memory history only (no disk path available)."""
+    chat_store.pop(session_id, None)
 
 
 # ── Tool context (set per-request before agent invocation) ────────────────
@@ -94,16 +308,9 @@ REGION_CONFIG = {
 # ── Tool result extraction helper ────────────────────────────────────────
 
 def _extract_tool_result(tool_output) -> dict:
-    """Extract a dict result from various tool output types.
-
-    LangGraph's astream_events v2 may emit on_tool_end with data.output as
-    a ToolMessage object, a JSON string, or a raw dict.  This helper
-    normalises all of those to a plain dict (or {} on failure).
-    """
+    """Extract a dict result from various tool output types."""
     if isinstance(tool_output, dict):
         return tool_output
-
-    # ToolMessage or similar object with a .content attribute
     if hasattr(tool_output, "content"):
         content = tool_output.content
         if isinstance(content, dict):
@@ -116,8 +323,6 @@ def _extract_tool_result(tool_output) -> dict:
             except (json.JSONDecodeError, TypeError):
                 pass
         return {}
-
-    # Plain JSON string
     if isinstance(tool_output, str):
         try:
             parsed = json.loads(tool_output)
@@ -125,7 +330,6 @@ def _extract_tool_result(tool_output) -> dict:
                 return parsed
         except (json.JSONDecodeError, TypeError):
             pass
-
     return {}
 
 
@@ -136,18 +340,10 @@ def _extract_mri_and_mask_slices(
     slice_index: Optional[int],
     modality: str,
 ) -> tuple:
-    """Load MRI + mask volumes, extract aligned 2D slices.
-
-    Returns:
-        (brain_norm_2d, mask_slice_2d, plane, slice_index, max_slices, modality)
-        brain_norm_2d is a uint8 array normalised to 0-255.
-    Raises:
-        ValueError when the segmentation mask is not available.
-    """
+    """Load MRI + mask volumes, extract aligned 2D slices."""
     ctx = _tool_context
     session = ctx["sessions"][ctx["session_id"]]
 
-    # Load mask
     mask_path = session.get("mask_path")
     if not mask_path or not Path(mask_path).exists():
         raise ValueError("Segmentation mask not found")
@@ -155,7 +351,6 @@ def _extract_mri_and_mask_slices(
     mask_nii = nib.load(mask_path)
     mask = mask_nii.get_fdata().astype(np.int8)
 
-    # Load requested modality (fallback to flair)
     mod_key = MODALITY_KEYS.get(modality, "flair_path")
     mod_path = session.get(mod_key)
     if not mod_path or not Path(mod_path).exists():
@@ -172,7 +367,6 @@ def _extract_mri_and_mask_slices(
     else:
         volume = np.zeros_like(mask, dtype=np.float32)
 
-    # Determine slice index
     plane = plane.lower().strip()
     if plane not in ("axial", "coronal", "sagittal"):
         plane = "axial"
@@ -192,7 +386,6 @@ def _extract_mri_and_mask_slices(
 
     slice_index = max(0, min(slice_index, max_slices - 1))
 
-    # Extract 2D slices
     if plane == "axial":
         brain_slice = volume[:, :, slice_index]
         mask_slice = mask[:, :, slice_index]
@@ -203,7 +396,6 @@ def _extract_mri_and_mask_slices(
         brain_slice = volume[slice_index, :, :]
         mask_slice = mask[slice_index, :, :]
 
-    # Normalize brain to 0-255
     brain_norm = brain_slice.copy().astype(np.float64)
     if brain_norm.max() > 0:
         brain_norm = (brain_norm / brain_norm.max() * 255).astype(np.uint8)
@@ -213,7 +405,7 @@ def _extract_mri_and_mask_slices(
     return brain_norm, mask_slice, plane, slice_index, max_slices, modality
 
 
-# ── render_segmented_mri_slice tool ──────────────────────────────────────────────
+# ── render_segmented_mri_slice tool ─────────────────────────────────────
 
 @tool
 def render_segmented_mri_slice(
@@ -244,15 +436,11 @@ def render_segmented_mri_slice(
     except ValueError as exc:
         return {"error": str(exc)}
 
-    # Create RGB
     brain_rgb = np.stack([brain_norm, brain_norm, brain_norm], axis=-1)
-
-    # Overlay tumor colors
     for label, color in TUMOR_COLORMAP.items():
         if label > 0:
             brain_rgb[mask_slice == label] = color
 
-    # Encode as base64 PNG
     img = Image.fromarray(brain_rgb.astype(np.uint8))
     buf = BytesIO()
     img.save(buf, format="PNG")
@@ -267,7 +455,7 @@ def render_segmented_mri_slice(
     }
 
 
-# ── annotate_mri_slice tool ─────────────────────────────────────────────
+# ── annotate_mri_slice tool ──────────────────────────────────────────────
 
 @tool
 def annotate_mri_slice(
@@ -307,7 +495,6 @@ def annotate_mri_slice(
     except ValueError as exc:
         return {"error": str(exc)}
 
-    # Build the figure
     h, w = brain_norm.shape
     fig, ax = plt.subplots(1, 1, figsize=(5, 5 * h / max(w, 1)), dpi=150)
     ax.imshow(brain_norm, cmap="gray", interpolation="bilinear")
@@ -316,7 +503,6 @@ def annotate_mri_slice(
     has_tumor = np.any(mask_slice > 0)
 
     if has_tumor:
-        # Resolve which region (if any) to highlight
         highlight_label = None
         if highlight_region:
             for label, cfg in REGION_CONFIG.items():
@@ -324,7 +510,6 @@ def annotate_mri_slice(
                     highlight_label = label
                     break
 
-        # Draw contours and collect label positions
         label_positions: list[tuple[float, float, int]] = []
 
         for label, cfg in REGION_CONFIG.items():
@@ -335,7 +520,6 @@ def annotate_mri_slice(
 
             contours = find_contours(binary, level=0.5)
 
-            # Determine line style based on highlight
             if highlight_label is not None:
                 if label == highlight_label:
                     lw, alpha = 2.5, 1.0
@@ -350,27 +534,20 @@ def annotate_mri_slice(
                     linewidth=lw, color=cfg["color"], alpha=alpha,
                 )
 
-            # Collect centroid for label placement (skip tiny regions)
             if show_labels and region_pixels >= 10:
                 cy, cx = ndi_center_of_mass(binary)
                 label_positions.append((cx, cy, label))
 
-        # Place labels with simple collision avoidance
         if show_labels:
             placed: list[tuple[float, float]] = []
             for cx, cy, label in label_positions:
                 cfg = REGION_CONFIG[label]
-
-                # If highlighted, skip labels for non-highlighted regions
                 if highlight_label is not None and label != highlight_label:
                     continue
-
-                # Offset if too close to an already-placed label
                 for px, py in placed:
                     if abs(cy - py) < 15 and abs(cx - px) < 30:
                         cy += 15
                 placed.append((cx, cy))
-
                 ax.annotate(
                     cfg["name"],
                     xy=(cx, cy),
@@ -394,7 +571,6 @@ def annotate_mri_slice(
         )
 
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
-
     buf = BytesIO()
     fig.savefig(buf, format="png", bbox_inches="tight", pad_inches=0.02, facecolor="black")
     plt.close(fig)
@@ -506,14 +682,11 @@ RESPONSE GUIDELINES:
 - Keep responses focused and relevant to the question asked"""
 
 
-# ── Hallucination guard: strip fake base64 image data from LLM text ────
+# ── Hallucination guard ──────────────────────────────────────────────────
 
 _HALLUCINATED_IMAGE_PATTERNS = [
-    # Markdown image with data URI: ![alt text](data:image/png;base64,...)
     re.compile(r'!\[[^\]]*\]\(data:image/[^)]+\)', re.DOTALL),
-    # HTML img tag with data URI: <img src="data:image/...">
-    re.compile(r'<img[^>]*src=["\']data:image/[^"\']+["\'][^>]*/?\s*>', re.IGNORECASE | re.DOTALL),
-    # Bare data URI: data:image/png;base64,AAAA...
+    re.compile(r'<img[^>]*src=["\']data:image/[^"\']+["\'][^>]*/?\\s*>', re.IGNORECASE | re.DOTALL),
     re.compile(r'data:image/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}'),
 ]
 
@@ -525,30 +698,21 @@ _HALLUCINATION_NOTE = (
 
 
 def sanitize_hallucinated_images(text: str) -> tuple:
-    """Strip hallucinated base64 image data from LLM text output.
-
-    Returns:
-        (sanitized_text, was_modified) tuple.
-    """
     if not text:
         return text, False
-
     modified = False
     for pattern in _HALLUCINATED_IMAGE_PATTERNS:
         new_text = pattern.sub('', text)
         if new_text != text:
             text = new_text
             modified = True
-
     if modified:
-        # Collapse excessive blank lines left behind by removal
         text = re.sub(r'\n{3,}', '\n\n', text).strip()
         text += _HALLUCINATION_NOTE
-
     return text, modified
 
 
-# ── Text-based ReAct: prompt augmentation & action parser ────────────────
+# ── Text-based ReAct ────────────────────────────────────────────────────
 
 _TEXT_REACT_TOOL_INSTRUCTIONS = """
 
@@ -600,7 +764,6 @@ CRITICAL RULES:
 
 
 def _augment_prompt_for_text_react(system_prompt: str) -> str:
-    """Append text-based ReAct tool-calling instructions to the system prompt."""
     return system_prompt + _TEXT_REACT_TOOL_INSTRUCTIONS
 
 
@@ -611,10 +774,6 @@ _ACTION_PATTERN = re.compile(
 
 
 def _parse_text_react_action(text: str):
-    """Parse Action/Action Input from LLM text output.
-
-    Returns (tool_name, tool_args_dict) or (None, None) if no action found.
-    """
     match = _ACTION_PATTERN.search(text)
     if not match:
         return None, None
@@ -627,7 +786,6 @@ def _parse_text_react_action(text: str):
 
 
 def _strip_action_block(text: str) -> str:
-    """Remove the Action/Action Input block from text for display."""
     cleaned = _ACTION_PATTERN.sub('', text)
     return re.sub(r'\n{3,}', '\n\n', cleaned).strip()
 
@@ -641,13 +799,7 @@ def create_chat_agent(
     config: dict,
     view_mode: str = "patient",
 ):
-    """Create a chat agent configured for this session.
-
-    Returns:
-        (agent_or_llm, system_prompt, use_text_react) tuple.
-        When *use_text_react* is True the caller should run the text-based
-        ReAct loop instead of the native LangGraph agent.
-    """
+    """Create a chat agent configured for this session."""
     llm_config = config.get("llm", {})
     api_key = llm_config.get("api_key") or os.getenv("LLM_API_KEY") or "not-needed"
     base_url = llm_config.get("base_url", "https://api.openai.com/v1")
@@ -672,7 +824,6 @@ def create_chat_agent(
         agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
         return agent, system_prompt, False
 
-    # auto — try native, fall back to text-based
     try:
         agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
         return agent, system_prompt, False
@@ -688,15 +839,10 @@ async def _stream_text_react_response(
     system_prompt: str,
     input_messages: list,
     session_id: str,
+    conv_id: str,
+    results_dir: Path,
 ) -> AsyncGenerator[str, None]:
-    """Text-based ReAct loop for models without native tool calling.
-
-    Collects the full first response to detect Action/Action Input, calls the
-    tool programmatically if found, feeds the observation back, then streams
-    the final response token-by-token.
-
-    Yields SSE-formatted strings identical to the native agent path.
-    """
+    """Text-based ReAct loop for models without native tool calling."""
     augmented_prompt = _augment_prompt_for_text_react(system_prompt)
     messages = [SystemMessage(content=augmented_prompt)] + input_messages
 
@@ -706,10 +852,9 @@ async def _stream_text_react_response(
 
     for iteration in range(max_iterations):
         accumulated = ""
-        is_final_iteration = iteration > 0  # after tool call, stream tokens
+        is_final_iteration = iteration > 0
 
         if is_final_iteration:
-            # Stream tokens in real-time for the final descriptive response
             async for chunk in llm.astream(messages):
                 if hasattr(chunk, "content") and chunk.content:
                     token = chunk.content
@@ -718,7 +863,6 @@ async def _stream_text_react_response(
             full_content += accumulated
             break
         else:
-            # Collect full response to check for Action block
             async for chunk in llm.astream(messages):
                 if hasattr(chunk, "content") and chunk.content:
                     accumulated += chunk.content
@@ -726,16 +870,13 @@ async def _stream_text_react_response(
             tool_name, tool_args = _parse_text_react_action(accumulated)
 
             if tool_name and tool_name in AVAILABLE_TOOLS:
-                # Emit any text before the action block
                 pre_action = _strip_action_block(accumulated)
                 if pre_action:
                     yield f"data: {json.dumps({'type': 'token', 'content': pre_action})}\n\n"
                     full_content += pre_action
 
-                # Emit tool_call event
                 yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_args})}\n\n"
 
-                # Call the tool
                 try:
                     raw_result = AVAILABLE_TOOLS[tool_name].invoke(tool_args)
                     result = raw_result if isinstance(raw_result, dict) else _extract_tool_result(raw_result)
@@ -745,7 +886,6 @@ async def _stream_text_react_response(
                 tool_results_collected.append({"name": tool_name, "result": result})
                 yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
 
-                # Build observation for next LLM turn (strip image_base64 to save tokens)
                 obs = {k: v for k, v in result.items() if k != "image_base64"}
                 if "image_base64" in result:
                     obs["image_generated"] = True
@@ -763,15 +903,13 @@ async def _stream_text_react_response(
                 ))
                 continue
             else:
-                # No tool call detected — emit the full text and finish
                 yield f"data: {json.dumps({'type': 'token', 'content': accumulated})}\n\n"
                 full_content += accumulated
                 break
 
-    # Hallucination guard
     full_content, _ = sanitize_hallucinated_images(full_content)
-    append_to_history(session_id, AIMessage(content=full_content))
-    yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
+    append_to_history(session_id, conv_id, AIMessage(content=full_content), results_dir)
+    yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected, 'conversation_id': conv_id})}\n\n"
 
 
 async def stream_chat_response(
@@ -781,45 +919,56 @@ async def stream_chat_response(
     results_dir: Path,
     config: dict,
     view_mode: str = "patient",
+    conversation_id: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream agent response as SSE events.
 
     Yields SSE-formatted strings: 'data: {json}\\n\\n'
 
     Event types emitted:
-    - {"type": "token", "content": "..."} — streamed text token
+    - {"type": "token", "content": "..."}           — streamed text token
     - {"type": "tool_call", "name": "...", "args": {...}} — tool invocation
     - {"type": "tool_result", "name": "...", "result": {...}} — tool result
-    - {"type": "done", "content": "..."} — full assembled response
-    - {"type": "error", "message": "..."} — error
+    - {"type": "done", "content": "...", "conversation_id": "..."} — full response
+    - {"type": "error", "message": "..."}           — error
     """
     try:
+        # Lazy-load history from disk
+        _load_all_from_disk(session_id, results_dir)
+
+        # Resolve or create conversation
+        if conversation_id and session_id in chat_store and conversation_id in chat_store[session_id]:
+            conv_id = conversation_id
+        else:
+            conv_id = create_conversation(session_id, view_mode, results_dir)
+
         # Set tool context for this request
         set_tool_context(session_id, sessions, results_dir)
 
-        # Create agent (returns 3-tuple now)
+        # Create agent
         agent_or_llm, system_prompt, use_text_react = create_chat_agent(
             session_id, sessions, results_dir, config, view_mode
         )
 
-        # Build message list
-        history = get_chat_history(session_id)
+        # Append user message to history
         human_msg = HumanMessage(content=user_message)
-        append_to_history(session_id, human_msg)
+        append_to_history(session_id, conv_id, human_msg, results_dir)
 
-        input_messages = list(history)  # includes the just-appended HumanMessage
+        # Build input message list (conversation history)
+        conv_messages = chat_store[session_id][conv_id]["messages"]
+        input_messages = list(conv_messages)
 
         if use_text_react:
-            # ── Text-based ReAct path ──
             async for event_str in _stream_text_react_response(
                 llm=agent_or_llm,
                 system_prompt=system_prompt,
                 input_messages=input_messages,
                 session_id=session_id,
+                conv_id=conv_id,
+                results_dir=results_dir,
             ):
                 yield event_str
         else:
-            # ── Native agent path ──
             full_content = ""
             tool_results_collected = []
 
@@ -848,10 +997,9 @@ async def stream_chat_response(
                     tool_results_collected.append({"name": tool_name, "result": result})
                     yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
 
-            # Hallucination guard
             full_content, _ = sanitize_hallucinated_images(full_content)
-            append_to_history(session_id, AIMessage(content=full_content))
-            yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected})}\n\n"
+            append_to_history(session_id, conv_id, AIMessage(content=full_content), results_dir)
+            yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected, 'conversation_id': conv_id})}\n\n"
 
     except Exception as e:
         import traceback

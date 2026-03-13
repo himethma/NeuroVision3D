@@ -21,11 +21,18 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
   // Chat state
   const {
     messages,
+    conversations,
+    conversationId,
     isStreaming,
     streamingContent,
     streamingToolResults,
+    isLoadingHistory,
     error,
     sendMessage,
+    clearHistory,
+    startNewConversation,
+    switchConversation,
+    deleteConversation,
   } = useCopilotChat(sessionId, viewMode, llmSettings);
 
   const [isFullScreen, setIsFullScreen] = useState(false);
@@ -200,10 +207,17 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
         onMinimize={() => setIsFullScreen(false)}
         onStartVoiceCall={() => { setIsFullScreen(false); setIsVoiceMode(true); }}
         messages={messages}
+        conversations={conversations}
+        conversationId={conversationId}
         isStreaming={isStreaming}
+        isLoadingHistory={isLoadingHistory}
         streamingContent={streamingContent}
         streamingToolResults={streamingToolResults}
         onSendMessage={sendMessage}
+        onNewConversation={startNewConversation}
+        onSwitchConversation={switchConversation}
+        onDeleteConversation={deleteConversation}
+        onClearHistory={clearHistory}
         suggestedQuestions={suggestedQuestions}
         sessionId={sessionId}
       />

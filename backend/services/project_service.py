@@ -22,6 +22,7 @@ RESULTS_DIR = "results"
 NESVOR_MODEL_DIR = "nesvor_model"
 ANALYSIS_DIR = "analysis"
 VISUALIZATION_DIR = "visualization"
+CHAT_DIR = "chat"
 
 # Current format version
 FORMAT_VERSION = "1.0.0"
@@ -95,11 +96,16 @@ def get_project_manifest(session_id: str, session_data: dict) -> dict:
             "result": session_data["analysis_result"],
             "archive_path": f"{ANALYSIS_DIR}/analysis.json"
         }
-    
+
     # Track any conversion warnings
     if session_data.get("conversion_warnings"):
         manifest["warnings"] = session_data["conversion_warnings"]
-    
+
+    # Chat history metadata (actual data stored separately in zip)
+    chat_count = session_data.get("_chat_conversation_count", 0)
+    if chat_count:
+        manifest["chat"] = {"has_conversations": True, "count": chat_count}
+
     return manifest
 
 
@@ -174,7 +180,24 @@ def save_project(
         if session_data.get("analysis_result"):
             analysis_json = json.dumps(session_data["analysis_result"], indent=2)
             zf.writestr(f"{ANALYSIS_DIR}/analysis.json", analysis_json)
-    
+
+        # Add chat conversation histories
+        try:
+            from services.chat_agent import get_all_convs_serialized
+            conversations = get_all_convs_serialized(session_id, results_dir)
+            if conversations:
+                chat_json = json.dumps(conversations, indent=2, ensure_ascii=False)
+                zf.writestr(f"{CHAT_DIR}/conversations.json", chat_json)
+                # Store count for manifest (written above)
+                session_data["_chat_conversation_count"] = len(conversations)
+                # Regenerate manifest now that count is known
+                manifest = get_project_manifest(session_id, session_data)
+                # Replace the manifest already written (ZipFile allows multiple entries;
+                # most readers use the last one — write a fresh one)
+                zf.writestr(MANIFEST_FILE, json.dumps(manifest, indent=2))
+        except Exception as chat_err:
+            print(f"[project_service] Warning: could not save chat history: {chat_err}")
+
     buffer.seek(0)
     return buffer
 
@@ -314,5 +337,18 @@ def load_project(
         # Restore warnings
         if manifest.get("warnings"):
             session_data["conversion_warnings"] = manifest["warnings"]
-    
+
+        # Restore chat conversation histories
+        chat_archive_path = f"{CHAT_DIR}/conversations.json"
+        try:
+            zf.getinfo(chat_archive_path)
+            chat_data = json.loads(zf.read(chat_archive_path))
+            from services.chat_agent import restore_from_export
+            restore_from_export(session_id, chat_data, results_dir)
+            session_data["has_chat_history"] = True
+        except KeyError:
+            pass  # No chat history in this project file
+        except Exception as chat_err:
+            print(f"[project_service] Warning: could not restore chat history: {chat_err}")
+
     return session_id, session_data

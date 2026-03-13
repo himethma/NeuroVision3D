@@ -1,5 +1,11 @@
-import { useState, useCallback, useRef } from 'react';
-import { sendChatMessage, clearChatHistory as clearChatHistoryApi } from '../services/api';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import {
+  sendChatMessage,
+  clearChatHistory as clearChatHistoryApi,
+  getChatConversations,
+  getChatConversation,
+  deleteChatConversation,
+} from '../services/api';
 
 // Hallucination guard: strip fake inline base64 images from LLM text
 function stripHallucinatedImages(text) {
@@ -12,29 +18,169 @@ function stripHallucinatedImages(text) {
     .trim();
 }
 
+/** Convert a backend message {role, content, timestamp} to local UI format. */
+function backendMsgToLocal(m) {
+  return {
+    id: crypto.randomUUID(),
+    role: m.role,
+    content: m.content,
+    timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
+    images: [],
+    toolCalls: [],
+    fromHistory: true,
+  };
+}
+
 /**
  * Custom hook encapsulating all chat state and SSE streaming communication
  * for the NeuroVision Copilot chat.
+ *
+ * Supports multiple conversations per session. Switching viewMode
+ * automatically starts a new conversation.
  */
 export default function useCopilotChat(sessionId, viewMode, llmSettings) {
   const [messages, setMessages] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [conversationId, setConversationId] = useState(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
   const [streamingToolResults, setStreamingToolResults] = useState([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [error, setError] = useState(null);
-  const abortRef = useRef(null);
 
+  const abortRef = useRef(null);
+  // Track previous viewMode so we can detect actual changes
+  const prevViewModeRef = useRef(viewMode);
+
+  // ── Load conversation list ─────────────────────────────────────────────
+  const loadConversationList = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      const res = await getChatConversations(sessionId);
+      setConversations(res.data.conversations || []);
+      return res.data.conversations || [];
+    } catch {
+      return [];
+    }
+  }, [sessionId]);
+
+  // ── Load a specific conversation's messages ───────────────────────────
+  const loadConversation = useCallback(async (convId) => {
+    if (!sessionId || !convId) return;
+    setIsLoadingHistory(true);
+    try {
+      const res = await getChatConversation(sessionId, convId);
+      const loaded = (res.data.messages || []).map(backendMsgToLocal);
+      setMessages(loaded);
+      setConversationId(convId);
+    } catch {
+      setMessages([]);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, [sessionId]);
+
+  // ── On mount / sessionId change: load conversations and pick the right one ─
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    (async () => {
+      const convList = await loadConversationList();
+      if (cancelled) return;
+      // Find the most recent conversation matching the current viewMode
+      const match = convList.find((c) => c.mode === viewMode);
+      if (match) {
+        await loadConversation(match.id);
+      } else {
+        // No conversation for this mode yet — start fresh
+        setMessages([]);
+        setConversationId(null);
+      }
+      prevViewModeRef.current = viewMode;
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  // ── Automatically start a new conversation when viewMode changes ───────
+  useEffect(() => {
+    if (prevViewModeRef.current === viewMode) return;
+    prevViewModeRef.current = viewMode;
+
+    // Abort any in-flight stream
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setIsStreaming(false);
+    setStreamingContent('');
+    setStreamingToolResults([]);
+    setError(null);
+
+    // Try to find an existing conversation for the new mode
+    const match = conversations.find((c) => c.mode === viewMode);
+    if (match) {
+      loadConversation(match.id);
+    } else {
+      setMessages([]);
+      setConversationId(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
+
+  // ── Start a new blank conversation (without deleting old ones) ─────────
+  const startNewConversation = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setMessages([]);
+    setConversationId(null);
+    setStreamingContent('');
+    setStreamingToolResults([]);
+    setError(null);
+  }, []);
+
+  // ── Switch to a different existing conversation ────────────────────────
+  const switchConversation = useCallback((convId) => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setIsStreaming(false);
+    setStreamingContent('');
+    setStreamingToolResults([]);
+    setError(null);
+    loadConversation(convId);
+  }, [loadConversation]);
+
+  // ── Delete a conversation ──────────────────────────────────────────────
+  const deleteConversation = useCallback(async (convId) => {
+    if (!sessionId) return;
+    try {
+      await deleteChatConversation(sessionId, convId);
+    } catch {
+      // ignore
+    }
+    // If we deleted the active conversation, start fresh
+    if (convId === conversationId) {
+      setMessages([]);
+      setConversationId(null);
+    }
+    // Refresh conversation list
+    await loadConversationList();
+  }, [sessionId, conversationId, loadConversationList]);
+
+  // ── Send a message ─────────────────────────────────────────────────────
   const sendMessage = useCallback(async (text, images = []) => {
     if (!text.trim() || !sessionId) return;
 
-    // Abort any in-flight stream
     if (abortRef.current) {
       abortRef.current.abort();
     }
     const controller = new AbortController();
     abortRef.current = controller;
 
-    // Append user message
     const userMsg = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -56,6 +202,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
         viewMode,
         llmSettings,
         images,
+        conversationId,  // may be null — backend will create a new conversation
       );
 
       if (!response.ok) {
@@ -67,8 +214,10 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
       const decoder = new TextDecoder();
       let buffer = '';
       let accumulatedContent = '';
+      let receivedDone = false;
       const toolResults = [];
       const toolCalls = [];
+      let resolvedConvId = conversationId;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -76,7 +225,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n\n');
-        buffer = lines.pop(); // keep incomplete chunk
+        buffer = lines.pop();
 
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue;
@@ -111,6 +260,12 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
               break;
 
             case 'done': {
+              receivedDone = true;
+              // Capture conversation_id from server (handles new conversation creation)
+              if (data.conversation_id) {
+                resolvedConvId = data.conversation_id;
+                setConversationId(data.conversation_id);
+              }
               const assistantMsg = {
                 id: crypto.randomUUID(),
                 role: 'assistant',
@@ -123,6 +278,8 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
               setStreamingContent('');
               setStreamingToolResults([]);
               setIsStreaming(false);
+              // Refresh conversation list to reflect new/updated conversation
+              loadConversationList();
               break;
             }
 
@@ -135,7 +292,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
       }
 
       // Safety fallback: if stream ended without a "done" event
-      if (accumulatedContent && isStreaming) {
+      if (accumulatedContent && !receivedDone) {
         const assistantMsg = {
           id: crypto.randomUUID(),
           role: 'assistant',
@@ -155,8 +312,9 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
         setIsStreaming(false);
       }
     }
-  }, [sessionId, viewMode, llmSettings]);
+  }, [sessionId, viewMode, llmSettings, conversationId, loadConversationList]);
 
+  // ── Clear all conversations ────────────────────────────────────────────
   const clearHistory = useCallback(async () => {
     if (!sessionId) return;
     try {
@@ -165,6 +323,8 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
       // ignore cleanup errors
     }
     setMessages([]);
+    setConversations([]);
+    setConversationId(null);
     setStreamingContent('');
     setStreamingToolResults([]);
     setError(null);
@@ -172,11 +332,17 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
 
   return {
     messages,
+    conversations,
+    conversationId,
     isStreaming,
     streamingContent,
     streamingToolResults,
+    isLoadingHistory,
     error,
     sendMessage,
     clearHistory,
+    startNewConversation,
+    switchConversation,
+    deleteConversation,
   };
 }
