@@ -883,18 +883,17 @@ async def get_voice_chat_token(session_id: str, body: VoiceModeTokenRequest):
         await lk_api.aclose()
 
     # Generate participant token
-    token = AccessToken(
-        api_key=lk_api_key,
-        api_secret=lk_api_secret,
+    token = (
+        AccessToken(api_key=lk_api_key, api_secret=lk_api_secret)
+        .with_identity(f"user-{session_id[:8]}")
+        .with_name("User")
+        .with_grants(VideoGrants(
+            room_join=True,
+            room=room_name,
+            can_publish=True,
+            can_subscribe=True,
+        ))
     )
-    token.identity = f"user-{session_id[:8]}"
-    token.name = "User"
-    token.add_grant(VideoGrants(
-        room_join=True,
-        room=room_name,
-        can_publish=True,
-        can_subscribe=True,
-    ))
 
     return {
         "token": token.to_jwt(),

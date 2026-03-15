@@ -3,11 +3,13 @@ LiveKit Voice Agent for in-chat voice mode.
 
 Runs as a separate worker process that listens for LiveKit rooms matching
 the 'voice-chat-*' pattern.  When a user joins, it orchestrates a real-time
-STT → LLM → TTS pipeline using Deepgram, the same LLM as the text chat,
+STT -> LLM -> TTS pipeline using Deepgram, the same LLM as the text chat,
 and Cartesia.  Messages are persisted to the same chat_store used by the
 regular text chat so both modes share a continuous conversation history.
 
 Start with:  python voice_agent_worker.py start
+
+Uses livekit-agents >= 1.4 (Agent + AgentSession API).
 """
 
 import json
@@ -18,8 +20,15 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
-from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli, llm as lk_llm
-from livekit.agents.pipeline import VoicePipelineAgent
+from livekit.agents import (
+    Agent,
+    AgentSession,
+    AutoSubscribe,
+    JobContext,
+    WorkerOptions,
+    cli,
+    llm as lk_llm,
+)
 from livekit.plugins import deepgram, silero, cartesia, openai as lk_openai
 
 from services.chat_agent import (
@@ -33,16 +42,6 @@ load_dotenv()
 
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
-# Mirror of PROVIDER_BASE_URLS from main.py – kept in sync manually.
-PROVIDER_BASE_URLS = {
-    "openai": "https://api.openai.com/v1",
-    "anthropic": "https://api.anthropic.com/v1/",
-    "google_deepmind": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "xai": "https://api.x.ai/v1",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "ollama": "http://localhost:11434/v1",
-}
-
 
 def resolve_llm_config(llm_settings: dict) -> tuple[str, str, str]:
     """Return (base_url, model, api_key) from room-metadata llm_settings."""
@@ -55,21 +54,20 @@ def resolve_llm_config(llm_settings: dict) -> tuple[str, str, str]:
 def build_chat_context(session_id: str, conversation_id: str, system_prompt: str) -> lk_llm.ChatContext:
     """Build a LiveKit ChatContext from existing conversation history."""
     chat_ctx = lk_llm.ChatContext()
-    chat_ctx.append(role="system", text=system_prompt)
 
     conv = chat_store.get(session_id, {}).get(conversation_id)
     if conv:
         for msg in conv["messages"]:
             if isinstance(msg, HumanMessage):
-                chat_ctx.append(role="user", text=msg.content)
+                chat_ctx.add_message(role="user", content=msg.content)
             elif isinstance(msg, AIMessage):
-                chat_ctx.append(role="assistant", text=msg.content)
+                chat_ctx.add_message(role="assistant", content=msg.content)
 
     return chat_ctx
 
 
 async def entrypoint(ctx: JobContext):
-    """LiveKit agent entrypoint – called when a participant connects."""
+    """LiveKit agent entrypoint -- called when a participant connects."""
 
     metadata = json.loads(ctx.room.metadata or "{}")
     session_id = metadata.get("session_id")
@@ -88,9 +86,9 @@ async def entrypoint(ctx: JobContext):
 
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
 
-    participant = await ctx.wait_for_participant()
-
-    agent = VoicePipelineAgent(
+    agent = Agent(
+        instructions=system_prompt,
+        chat_ctx=chat_ctx,
         vad=silero.VAD.load(),
         stt=deepgram.STT(
             model="nova-2-medical",
@@ -105,14 +103,18 @@ async def entrypoint(ctx: JobContext):
         tts=cartesia.TTS(
             model_id="sonic-2",
         ),
-        chat_ctx=chat_ctx,
     )
+
+    session = AgentSession()
 
     # ── Message synchronisation ──────────────────────────────────────────
 
-    @agent.on("user_speech_committed")
-    def on_user_speech(msg):
-        text = msg.content
+    @session.on("user_input_transcribed")
+    def on_user_input(event):
+        """Fires when the user's speech is transcribed (interim + final)."""
+        if not event.is_final:
+            return
+        text = event.transcript
         if not text or not text.strip():
             return
 
@@ -128,9 +130,14 @@ async def entrypoint(ctx: JobContext):
             ctx.room.local_participant.publish_data(payload, reliable=True)
         )
 
-    @agent.on("agent_speech_committed")
-    def on_agent_speech(msg):
-        text = msg.content
+    @session.on("conversation_item_added")
+    def on_conversation_item(event):
+        """Fires when a new message (user or assistant) is added to the conversation."""
+        item = event.item
+        # Only persist assistant messages here (user messages handled above)
+        if item.role != "assistant":
+            return
+        text = item.text_content
         if not text or not text.strip():
             return
 
@@ -146,11 +153,14 @@ async def entrypoint(ctx: JobContext):
             ctx.room.local_participant.publish_data(payload, reliable=True)
         )
 
-    agent.start(ctx.room, participant)
-
-    greeting = (
-        "Hello, I'm your NeuroVision AI assistant. How can I help you today?"
-        if view_mode == "patient"
-        else "NeuroVision copilot ready. How can I assist?"
+    await session.start(
+        agent=agent,
+        room=ctx.room,
     )
-    await agent.say(greeting)
+
+    greeting_instruction = (
+        "Greet the user warmly as their NeuroVision AI assistant and ask how you can help."
+        if view_mode == "patient"
+        else "Greet the user briefly as the NeuroVision copilot and ask how you can assist."
+    )
+    await session.generate_reply(instructions=greeting_instruction)
