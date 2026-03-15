@@ -33,6 +33,7 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
     startNewConversation,
     switchConversation,
     deleteConversation,
+    addExternalMessage,
   } = useCopilotChat(sessionId, viewMode, llmSettings);
 
   const [isFullScreen, setIsFullScreen] = useState(false);
@@ -220,6 +221,9 @@ export default function AiAnalysisCopilotAssistant({ onChatboxHeightChange, anal
         onClearHistory={clearHistory}
         suggestedQuestions={suggestedQuestions}
         sessionId={sessionId}
+        llmSettings={llmSettings}
+        viewMode={viewMode}
+        onAddVoiceMessage={addExternalMessage}
       />
 
       {/* Voice call overlay */}

@@ -331,6 +331,11 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
     setError(null);
   }, [sessionId]);
 
+  // ── Add an external message (used by voice mode) ──────────────────────
+  const addExternalMessage = useCallback((msg) => {
+    setMessages((prev) => [...prev, msg]);
+  }, []);
+
   return {
     messages,
     conversations,
@@ -345,5 +350,6 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
     startNewConversation,
     switchConversation,
     deleteConversation,
+    addExternalMessage,
   };
 }

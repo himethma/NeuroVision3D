@@ -20,6 +20,12 @@ langchain>=0.3.0
 langchain-openai>=0.3.0
 langgraph>=0.2.0
 websockets>=12.0
+livekit>=1.0.0
+livekit-agents>=1.0.0
+livekit-plugins-deepgram>=1.0.0
+livekit-plugins-cartesia>=1.0.0
+livekit-plugins-openai>=1.0.0
+livekit-plugins-silero>=1.0.0
 git+https://github.com/huggingface/transformers.git@65dc261512cbdb1ee72b88ae5b222f2605aad8e5
 librosa>=0.10.0
 sounddevice>=0.4.6

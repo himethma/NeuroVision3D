@@ -795,6 +795,115 @@ async def clear_chat_history_endpoint(session_id: str):
     return {"message": "All chat history cleared"}
 
 
+# ==================== VOICE MODE (LiveKit) ENDPOINTS ====================
+
+class VoiceModeTokenRequest(BaseModel):
+    view_mode: Literal['patient', 'radiologist'] = 'patient'
+    conversation_id: Optional[str] = None
+    llm_settings: Optional[LlmSettingsRequest] = None
+
+
+@app.post("/api/voice-chat/token")
+async def get_voice_chat_token(session_id: str, body: VoiceModeTokenRequest):
+    """Create a LiveKit room and return a participant token for in-chat voice mode."""
+    from livekit.api import LiveKitAPI, AccessToken, VideoGrants
+    from services.chat_agent import create_conversation, _load_all_from_disk
+    from services.voice_context import build_voice_text_prompt
+
+    if session_id not in sessions:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    session = sessions[session_id]
+    if "analysis_result" not in session:
+        raise HTTPException(status_code=400, detail="Analysis must be complete before voice chat")
+
+    # Resolve or create conversation
+    conv_id = body.conversation_id
+    if not conv_id:
+        conv_id = create_conversation(session_id, body.view_mode, RESULTS_DIR)
+    else:
+        _load_all_from_disk(session_id, RESULTS_DIR)
+
+    # Build system prompt (reuse existing voice context builder)
+    system_prompt = build_voice_text_prompt(session_id, sessions, body.view_mode)
+
+    # Build effective LLM config
+    effective_llm = copy.deepcopy(config.get("llm", {}))
+    # Always resolve the API key from env when using standard mode
+    if not effective_llm.get("api_key"):
+        effective_llm["api_key"] = os.getenv("LLM_API_KEY", "")
+
+    if body.llm_settings and body.llm_settings.mode == "custom":
+        ls = body.llm_settings
+        base_url = PROVIDER_BASE_URLS.get(ls.provider, effective_llm.get("base_url"))
+        if ls.provider == "ollama" and ls.ollamaUrl:
+            base_url = ls.ollamaUrl
+            if not base_url.endswith("/v1") and not base_url.endswith("/api"):
+                base_url = base_url.rstrip("/") + "/v1"
+        effective_llm["base_url"] = base_url
+        effective_llm["model"] = ls.model
+        if ls.apiToken:
+            effective_llm["api_key"] = ls.apiToken
+
+    room_name = f"voice-chat-{session_id[:8]}-{conv_id[:8]}"
+
+    room_metadata = json.dumps({
+        "session_id": session_id,
+        "conversation_id": conv_id,
+        "view_mode": body.view_mode,
+        "llm_settings": {
+            "base_url": effective_llm.get("base_url"),
+            "model": effective_llm.get("model"),
+            "api_key": effective_llm.get("api_key"),
+        },
+        "system_prompt": system_prompt,
+    })
+
+    lk_url = os.getenv("LIVEKIT_URL", "")
+    lk_api_key = os.getenv("LIVEKIT_API_KEY", "")
+    lk_api_secret = os.getenv("LIVEKIT_API_SECRET", "")
+
+    if not lk_url or not lk_api_key or not lk_api_secret:
+        raise HTTPException(status_code=500, detail="LiveKit not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET in .env")
+
+    # Create room via LiveKit API
+    lk_api = LiveKitAPI(
+        url=lk_url,
+        api_key=lk_api_key,
+        api_secret=lk_api_secret,
+    )
+    try:
+        from livekit.api import CreateRoomRequest
+        await lk_api.room.create_room(CreateRoomRequest(
+            name=room_name,
+            metadata=room_metadata,
+            empty_timeout=300,
+        ))
+    finally:
+        await lk_api.aclose()
+
+    # Generate participant token
+    token = AccessToken(
+        api_key=lk_api_key,
+        api_secret=lk_api_secret,
+    )
+    token.identity = f"user-{session_id[:8]}"
+    token.name = "User"
+    token.add_grant(VideoGrants(
+        room_join=True,
+        room=room_name,
+        can_publish=True,
+        can_subscribe=True,
+    ))
+
+    return {
+        "token": token.to_jwt(),
+        "url": lk_url,
+        "room_name": room_name,
+        "conversation_id": conv_id,
+    }
+
+
 # ==================== VOICE CHAT ENDPOINTS ====================
 
 @app.websocket("/api/voice/{session_id}")

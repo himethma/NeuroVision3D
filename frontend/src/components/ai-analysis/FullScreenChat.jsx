@@ -4,6 +4,8 @@ import { useToast } from '../../context/ToastContext';
 import { transcribeAudio } from '../../services/api';
 import ChatMessage from './ChatMessage';
 import AttachSliceModal from './AttachSliceModal';
+import useVoiceModeChat from '../../hooks/useVoiceModeChat';
+import VoiceModeIndicator from './VoiceModeIndicator';
 
 function normalizeTranscript(baseText, transcriptText) {
   const base = baseText.trim();
@@ -58,6 +60,9 @@ export default function FullScreenChat({
   onClearHistory,
   suggestedQuestions,
   sessionId,
+  llmSettings,
+  viewMode,
+  onAddVoiceMessage,
 }) {
   const { addToast } = useToast();
   const [inputValue, setInputValue] = useState('');
@@ -136,6 +141,46 @@ export default function FullScreenChat({
     setIsTranscribing(false);
   }, []);
 
+  // ── Voice mode (LiveKit) ──────────────────────────────────────────────
+  const handleVoiceUserMessage = useCallback(({ content, timestamp }) => {
+    onAddVoiceMessage?.({
+      id: crypto.randomUUID(),
+      role: 'user',
+      content,
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
+      images: [],
+      toolCalls: [],
+    });
+  }, [onAddVoiceMessage]);
+
+  const handleVoiceAssistantMessage = useCallback(({ content, timestamp }) => {
+    onAddVoiceMessage?.({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      content,
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
+      images: [],
+      toolCalls: [],
+    });
+  }, [onAddVoiceMessage]);
+
+  const {
+    isActive: isVoiceModeConnected,
+    status: voiceModeStatus,
+    isMuted: isVoiceModeMuted,
+    analyserNode: voiceModeAnalyser,
+    toggleVoiceMode,
+    toggleMute: toggleVoiceModeMute,
+    disconnect: disconnectVoiceMode,
+  } = useVoiceModeChat({
+    sessionId,
+    conversationId,
+    viewMode,
+    llmSettings,
+    onUserMessage: handleVoiceUserMessage,
+    onAssistantMessage: handleVoiceAssistantMessage,
+  });
+
   const stopDictation = useCallback(() => {
     if (transcriptionIntervalRef.current) { clearInterval(transcriptionIntervalRef.current); transcriptionIntervalRef.current = null; }
     if (processorNodeRef.current) { processorNodeRef.current.disconnect(); processorNodeRef.current.onaudioprocess = null; processorNodeRef.current = null; }
@@ -149,8 +194,9 @@ export default function FullScreenChat({
 
   const handleMinimize = useCallback(() => {
     disposeAudioRecording();
+    disconnectVoiceMode();
     onMinimize();
-  }, [onMinimize, disposeAudioRecording]);
+  }, [onMinimize, disposeAudioRecording, disconnectVoiceMode]);
 
   const handleMicClick = useCallback(async () => {
     if (isDictationActive) { stopDictation(); return; }
@@ -211,7 +257,7 @@ export default function FullScreenChat({
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, streamingContent]);
   useEffect(() => { resizeTextarea(); }, [inputValue, resizeTextarea]);
-  useEffect(() => { if (!isOpen) disposeAudioRecording(); }, [isOpen, disposeAudioRecording]);
+  useEffect(() => { if (!isOpen) { disposeAudioRecording(); disconnectVoiceMode(); } }, [isOpen, disposeAudioRecording, disconnectVoiceMode]);
   useEffect(() => () => { disposeAudioRecording(); }, [disposeAudioRecording]);
 
   const handleTextareaChange = useCallback((e) => { setInputValue(e.target.value); }, []);
@@ -490,8 +536,27 @@ export default function FullScreenChat({
           <div className="max-w-4xl mx-auto w-full relative">
             
             {/* Input Container (Gemini Style) */}
-            <div className={`relative bg-slate-50 border transition-all duration-300 ${isDictationActive ? 'border-primary ring-1 ring-primary' : 'border-slate-300 focus-within:border-slate-400 focus-within:shadow-md'} rounded-[24px]`}>
-              
+            <div className={`relative bg-slate-50 border transition-all duration-300 ${
+              isVoiceModeConnected
+                ? 'border-indigo-300 ring-1 ring-indigo-200'
+                : isDictationActive
+                  ? 'border-primary ring-1 ring-primary'
+                  : 'border-slate-300 focus-within:border-slate-400 focus-within:shadow-md'
+            } rounded-[24px]`}>
+
+              {isVoiceModeConnected ? (
+                /* ── Voice mode active: waveform + controls ── */
+                <VoiceModeIndicator
+                  analyserNode={voiceModeAnalyser}
+                  isActive={isVoiceModeConnected}
+                  status={voiceModeStatus}
+                  isMuted={isVoiceModeMuted}
+                  onStop={disconnectVoiceMode}
+                  onMute={toggleVoiceModeMute}
+                />
+              ) : (
+                /* ── Normal text input ── */
+                <>
               {/* Top: Attachments inside the input area */}
               {attachments.length > 0 && (
                 <div className="flex gap-2 p-3 pb-0 flex-wrap">
@@ -625,8 +690,23 @@ export default function FullScreenChat({
                   </div>
                 </div>
 
-                {/* Right Actions: Mic and Send */}
+                {/* Right Actions: Voice Mode, Mic and Send */}
                 <div className="flex items-center gap-1">
+                  {/* Voice mode toggle */}
+                  <button
+                    aria-label={isVoiceModeConnected ? 'Stop voice mode' : 'Start voice mode'}
+                    className={`p-2.5 transition-colors rounded-full flex items-center justify-center ${
+                      voiceModeStatus === 'connecting'
+                        ? 'text-amber-500 bg-amber-50 animate-pulse'
+                        : 'text-slate-500 hover:text-indigo-600 hover:bg-indigo-50'
+                    }`}
+                    onClick={toggleVoiceMode}
+                    disabled={isStreaming || isDictationActive || isTranscribing}
+                    title="Voice mode"
+                    type="button"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">record_voice_over</span>
+                  </button>
                   <button
                     aria-label={micLabel}
                     aria-pressed={isDictationActive}
@@ -662,6 +742,8 @@ export default function FullScreenChat({
                   </button>
                 </div>
               </div>
+                </>
+              )}
             </div>
 
             {/* Disclaimer */}

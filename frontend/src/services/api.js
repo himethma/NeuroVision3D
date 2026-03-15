@@ -135,6 +135,10 @@ export const getChatConversation = (sessionId, convId) =>
 export const deleteChatConversation = (sessionId, convId) =>
     api.delete(`/chat/${sessionId}/conversations/${convId}`);
 
+// LiveKit voice mode token
+export const getVoiceChatToken = (sessionId, body) =>
+    api.post(`/voice-chat/token?session_id=${sessionId}`, body);
+
 // MedASR transcription endpoint
 export const transcribeAudio = async (audioBuffer, sampleRate, signal) => {
     const blob = new Blob([audioBuffer], { type: 'application/octet-stream' });
