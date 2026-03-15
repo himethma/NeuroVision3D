@@ -67,6 +67,14 @@ export default function FullScreenChat({
   const [attachments, setAttachments] = useState([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [selectedTools, setSelectedTools] = useState({
+    render_segmented_mri_slice: false,
+    annotate_mri_slice: true,
+  });
+  const plusMenuRef = useRef(null);
+  const toolsMenuRef = useRef(null);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -88,7 +96,7 @@ export default function FullScreenChat({
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
   }, []);
 
   const sendForTranscription = useCallback(async (isFinal = false) => {
@@ -191,6 +199,19 @@ export default function FullScreenChat({
     return () => document.removeEventListener('keydown', handleKey);
   }, [isOpen, handleMinimize, isSliceModalOpen]);
 
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target)) {
+        setIsPlusMenuOpen(false);
+      }
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target)) {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, streamingContent]);
   useEffect(() => { resizeTextarea(); }, [inputValue, resizeTextarea]);
   useEffect(() => { if (!isOpen) disposeAudioRecording(); }, [isOpen, disposeAudioRecording]);
@@ -199,7 +220,7 @@ export default function FullScreenChat({
   const handleTextareaChange = useCallback((e) => { setInputValue(e.target.value); }, []);
 
   const handleSubmit = useCallback(() => {
-    if (!inputValue.trim() || isStreaming || isDictationActive || isTranscribing) return;
+    if ((!inputValue.trim() && attachments.length === 0) || isStreaming || isDictationActive || isTranscribing) return;
     const images = attachments.map((a) => ({ plane: a.plane, sliceIndex: a.sliceIndex, base64: a.base64 }));
     onSendMessage(inputValue.trim(), images);
     setInputValue('');
@@ -467,78 +488,42 @@ export default function FullScreenChat({
         </div>
 
         {/* Input Area */}
-        <div className="flex-none p-6 pb-8 bg-white border-t border-slate-200 shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.05)] z-20">
+        <div className="flex-none p-4 pb-6 bg-white z-20">
           <div className="max-w-4xl mx-auto w-full relative">
-            {/* Action pills floating above input */}
-            <div className="absolute -top-14 left-0 flex gap-3">
-              <button
-                className="flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 text-slate-600 text-sm font-bold rounded-full border border-slate-200 shadow-sm transition-all hover:shadow-md"
-                onClick={() => setIsSliceModalOpen(true)}
-                type="button"
-              >
-                <span className="material-symbols-outlined text-[18px] text-primary">add_photo_alternate</span>
-                Attach Slice
-              </button>
-              <button
-                className="flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 text-slate-600 text-sm font-bold rounded-full border border-slate-200 shadow-sm transition-all hover:shadow-md"
-                type="button"
-              >
-                <span className="material-symbols-outlined text-[18px] text-primary">topic</span>
-                Reference Report
-              </button>
-            </div>
-
-            {/* Attachment thumbnails */}
-            {attachments.length > 0 && (
-              <div className="flex gap-2 mb-3 flex-wrap">
-                {attachments.map((att) => (
-                  <div key={att.id} className="relative group">
-                    <img
-                      src={`data:image/png;base64,${att.base64}`}
-                      alt={`${att.plane} slice ${att.sliceIndex}`}
-                      className="w-16 h-16 rounded-lg border border-slate-200 object-cover shadow-sm"
-                    />
-                    <div className="absolute -top-1 -right-1 text-[9px] bg-primary text-white px-1 rounded font-bold uppercase">
-                      {att.plane}
+            
+            {/* Input Container (Gemini Style) */}
+            <div className={`relative bg-slate-50 border transition-all duration-300 ${isDictationActive ? 'border-primary ring-1 ring-primary' : 'border-slate-300 focus-within:border-slate-400 focus-within:shadow-md'} rounded-[24px]`}>
+              
+              {/* Top: Attachments inside the input area */}
+              {attachments.length > 0 && (
+                <div className="flex gap-2 p-3 pb-0 flex-wrap">
+                  {attachments.map((att) => (
+                    <div key={att.id} className="relative group">
+                      <img
+                        src={`data:image/png;base64,${att.base64}`}
+                        alt={`${att.plane} slice ${att.sliceIndex}`}
+                        className="w-14 h-14 rounded-xl border border-slate-200 object-cover shadow-sm bg-white"
+                      />
+                      <div className="absolute -top-1 -right-1 text-[8px] bg-slate-800 text-white px-1 rounded font-bold uppercase shadow-sm">
+                        {att.plane}
+                      </div>
+                      <button
+                        onClick={() => handleRemoveAttachment(att.id)}
+                        className="absolute -top-1.5 -left-1.5 size-5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-all border border-slate-300 shadow-sm"
+                        type="button"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">close</span>
+                      </button>
                     </div>
-                    <button
-                      onClick={() => handleRemoveAttachment(att.id)}
-                      className="absolute -top-2 -left-2 size-5 bg-red-500 text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"
-                      type="button"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">close</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
 
-            {/* Input with gradient glow */}
-            <div className="relative group">
-              <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-400 rounded-2xl blur opacity-20 group-focus-within:opacity-40 transition duration-500" />
-              <div className="relative flex gap-4 bg-white p-2 pr-3 rounded-2xl border border-slate-200 shadow-sm items-end">
-                <button
-                  aria-label={micLabel}
-                  aria-pressed={isDictationActive}
-                  className={`p-3 transition-colors rounded-xl flex-none ${
-                    isDictationActive
-                      ? 'text-red-600 bg-red-50 hover:bg-red-100'
-                      : isTranscribing
-                        ? 'text-amber-600 bg-amber-50 cursor-wait'
-                        : 'text-slate-400 hover:text-primary hover:bg-slate-50'
-                  }`}
-                  onClick={handleMicClick}
-                  disabled={isTranscribing}
-                  title={isTranscribing ? 'Transcribing...' : micLabel}
-                  type="button"
-                >
-                  <span className={`material-symbols-outlined text-2xl ${isDictationActive ? 'animate-pulse' : ''}`}>
-                    {isTranscribing ? 'hourglass_top' : 'mic'}
-                  </span>
-                </button>
+              {/* Middle: Textarea */}
+              <div className="px-1 pt-1">
                 <textarea
                   ref={textareaRef}
-                  className={`flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none p-3.5 text-lg placeholder-slate-400 resize-none max-h-40 min-h-[64px] ${isDictationActive ? 'text-slate-400' : 'text-slate-900'}`}
+                  className={`w-full bg-transparent border-0 focus:ring-0 focus:outline-none px-4 py-3 text-[15px] placeholder-slate-500 resize-none max-h-[200px] min-h-[52px] ${isDictationActive ? 'text-slate-500' : 'text-slate-900'}`}
                   placeholder={placeholderText}
                   rows={1}
                   value={inputValue}
@@ -546,22 +531,132 @@ export default function FullScreenChat({
                   onKeyDown={handleKeyDown}
                   disabled={isStreaming || isDictationActive || isTranscribing}
                 />
-                <button
-                  className="bg-primary hover:bg-blue-600 text-white rounded-xl px-8 py-3.5 text-base font-bold transition-all flex items-center gap-2 shadow-lg shadow-primary/30 hover:shadow-primary/40 mb-1 flex-none transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                  onClick={handleSubmit}
-                  disabled={!inputValue.trim() || isStreaming || isDictationActive || isTranscribing}
-                  type="button"
-                >
-                  <span>Ask AI</span>
-                  <span className="material-symbols-outlined text-lg">send</span>
-                </button>
+              </div>
+
+              {/* Bottom: Actions Bar */}
+              <div className="flex items-center justify-between px-3 pb-3">
+                {/* Left Actions: Plus and Tools */}
+                <div className="flex items-center gap-1 relative">
+                  <div ref={plusMenuRef}>
+                    <button
+                      className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-200/50 rounded-full transition-colors flex items-center justify-center"
+                      title="Attach options"
+                      onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
+                      type="button"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">add</span>
+                    </button>
+                    {/* Plus Menu Popover */}
+                    {isPlusMenuOpen && (
+                      <div className="absolute bottom-[calc(100%+0.5rem)] left-0 min-w-[170px] bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.15)] border border-slate-200 py-1.5 z-50">
+                        <button
+                          className="w-full text-left px-4 py-2 hover:bg-slate-50 text-sm font-medium text-slate-700 flex items-center gap-2"
+                          onClick={() => { setIsSliceModalOpen(true); setIsPlusMenuOpen(false); }}
+                          type="button"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-primary">add_photo_alternate</span>
+                          Attach Slice
+                        </button>
+                        <button
+                          className="w-full text-left px-4 py-2 hover:bg-slate-50 text-sm font-medium text-slate-700 flex items-center gap-2"
+                          onClick={() => { setIsPlusMenuOpen(false); }}
+                          type="button"
+                        >
+                          <span className="material-symbols-outlined text-[18px] text-slate-400">topic</span>
+                          Reference Report
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  
+                  <div ref={toolsMenuRef}>
+                    <button
+                      className="px-3 py-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/50 rounded-full transition-colors flex items-center gap-1.5 text-sm font-medium"
+                      title="Select tools"
+                      onClick={() => setIsToolsMenuOpen(!isToolsMenuOpen)}
+                      type="button"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">temp_preferences_custom</span>
+                      Tools
+                    </button>
+                    {/* Tools Menu Popover */}
+                    {isToolsMenuOpen && (
+                      <div className="absolute bottom-[calc(100%+0.5rem)] left-0 min-w-[240px] bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.15)] border border-slate-200 py-2 z-50">
+                        <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1">
+                          Available Tools
+                        </div>
+                        <label className="flex items-center justify-between px-4 py-2.5 hover:bg-slate-50 cursor-pointer">
+                          <span className="text-sm font-medium text-slate-700 flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[16px] text-slate-400">layers</span>
+                            Solid Segmentation
+                          </span>
+                          <input
+                            type="checkbox"
+                            className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4"
+                            checked={selectedTools.render_segmented_mri_slice}
+                            onChange={(e) => setSelectedTools(prev => ({ ...prev, render_segmented_mri_slice: e.target.checked }))}
+                          />
+                        </label>
+                        <label className="flex items-center justify-between px-4 py-2.5 hover:bg-slate-50 cursor-pointer">
+                          <span className="text-sm font-medium text-slate-700 flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[16px] text-slate-400">draw</span>
+                            Contour Annotation
+                          </span>
+                          <input
+                            type="checkbox"
+                            className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4"
+                            checked={selectedTools.annotate_mri_slice}
+                            onChange={(e) => setSelectedTools(prev => ({ ...prev, annotate_mri_slice: e.target.checked }))}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Actions: Mic and Send */}
+                <div className="flex items-center gap-1">
+                  <button
+                    aria-label={micLabel}
+                    aria-pressed={isDictationActive}
+                    className={`p-2.5 transition-colors rounded-full flex items-center justify-center ${
+                      isDictationActive
+                        ? 'text-red-500 bg-red-50 hover:bg-red-100 animate-pulse'
+                        : isTranscribing
+                          ? 'text-amber-500 bg-amber-50 disabled cursor-wait'
+                          : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/50'
+                    }`}
+                    onClick={handleMicClick}
+                    disabled={isTranscribing}
+                    title={isTranscribing ? 'Transcribing...' : micLabel}
+                    type="button"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">
+                      {isTranscribing ? 'hourglass_top' : 'mic'}
+                    </span>
+                  </button>
+                  <button
+                    className={`p-2.5 rounded-full flex items-center justify-center transition-all ${
+                      inputValue.trim() || attachments.length > 0
+                        ? (isStreaming || isDictationActive || isTranscribing)
+                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          : 'bg-slate-800 text-white hover:bg-slate-900 shadow-md transform active:scale-95'
+                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
+                    onClick={handleSubmit}
+                    disabled={(!inputValue.trim() && attachments.length === 0) || isStreaming || isDictationActive || isTranscribing}
+                    type="button"
+                  >
+                    <span className="material-symbols-outlined text-[18px] ml-0.5">send</span>
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Disclaimer */}
-            <div className="text-center mt-3 flex items-center justify-center gap-2">
-              <span className="material-symbols-outlined text-[14px] text-slate-400">info</span>
-              <p className="text-xs text-slate-400 font-medium">
+            <div className="text-center mt-3 flex items-center justify-center gap-1.5">
+              <span className="material-symbols-outlined text-[12px] text-slate-400">info</span>
+              <p className="text-[11px] text-slate-500 font-medium">
                 AI responses should be verified by a radiologist. Final diagnosis requires pathological confirmation.
               </p>
             </div>
