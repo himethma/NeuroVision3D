@@ -136,7 +136,10 @@ async def entrypoint(ctx: JobContext):
     def on_conversation_item(event):
         """Fires when a new message (user or assistant) is added to the conversation."""
         item = event.item
-        # Only persist assistant messages here (user messages handled above)
+        # Only persist assistant messages here (user messages handled above).
+        # We no longer publish assistant text via data channel — the LiveKit
+        # agents framework publishes transcription segments automatically,
+        # which the frontend uses for real-time streaming display.
         if item.role != "assistant":
             return
         text = item.text_content
@@ -145,15 +148,6 @@ async def entrypoint(ctx: JobContext):
 
         ai_msg = AIMessage(content=text)
         append_to_history(session_id, conversation_id, ai_msg, RESULTS_DIR)
-
-        payload = json.dumps({
-            "type": "voice_assistant_message",
-            "content": text,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }).encode()
-        asyncio.ensure_future(
-            ctx.room.local_participant.publish_data(payload, reliable=True)
-        )
 
     await session.start(
         agent=agent,

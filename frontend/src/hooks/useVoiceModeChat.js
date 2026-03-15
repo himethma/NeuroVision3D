@@ -19,7 +19,8 @@ import { getVoiceChatToken } from '../services/api';
  * @param {string}   params.viewMode
  * @param {Object}   params.llmSettings
  * @param {function} params.onUserMessage       – ({content, timestamp}) when STT produces final user text
- * @param {function} params.onAssistantMessage   – ({content, timestamp}) when agent finishes speaking
+ * @param {function} params.onAssistantMessage   – ({content, timestamp}) when agent finishes a full reply
+ * @param {function} params.onAssistantStreaming  – ({content, isFinal, messageId}) partial streaming text while agent speaks
  * @param {function} params.onConversationId     – (convId) if a new conversation was created
  */
 export default function useVoiceModeChat({
@@ -29,6 +30,7 @@ export default function useVoiceModeChat({
   llmSettings,
   onUserMessage,
   onAssistantMessage,
+  onAssistantStreaming,
   onConversationId,
 }) {
   const [isActive, setIsActive] = useState(false);
@@ -45,8 +47,16 @@ export default function useVoiceModeChat({
   // Stable callback refs so Room event handlers don't go stale.
   const onUserMessageRef = useRef(onUserMessage);
   const onAssistantMessageRef = useRef(onAssistantMessage);
+  const onAssistantStreamingRef = useRef(onAssistantStreaming);
   useEffect(() => { onUserMessageRef.current = onUserMessage; }, [onUserMessage]);
   useEffect(() => { onAssistantMessageRef.current = onAssistantMessage; }, [onAssistantMessage]);
+  useEffect(() => { onAssistantStreamingRef.current = onAssistantStreaming; }, [onAssistantStreaming]);
+
+  // Track accumulated transcription segments from the agent.
+  // Keyed by segment id → text.  When a segment is marked final we compose
+  // the full message and emit it via onAssistantMessage.
+  const agentSegmentsRef = useRef(new Map());
+  const streamingMessageIdRef = useRef(null);
 
   // ── Data channel handler ────────────────────────────────────────────
   const handleDataReceived = useCallback((payload, participant) => {
@@ -59,12 +69,53 @@ export default function useVoiceModeChat({
         case 'voice_user_message':
           onUserMessageRef.current?.({ content: msg.content, timestamp: msg.timestamp });
           break;
-        case 'voice_assistant_message':
-          onAssistantMessageRef.current?.({ content: msg.content, timestamp: msg.timestamp });
-          break;
+        // voice_assistant_message is still sent for history persistence but
+        // we no longer use it for UI — transcription streaming handles that.
       }
     } catch {
       // ignore non-JSON data
+    }
+  }, []);
+
+  // ── Transcription handler (streaming agent text) ───────────────────
+  const handleTranscriptionReceived = useCallback((segments, participant) => {
+    // Only handle transcriptions from the agent, not from ourselves
+    if (participant?.identity?.startsWith('user-')) return;
+
+    for (const segment of segments) {
+      agentSegmentsRef.current.set(segment.id, segment.text);
+
+      // Build accumulated text from all segments so far
+      const accumulated = Array.from(agentSegmentsRef.current.values()).join('');
+
+      if (!streamingMessageIdRef.current) {
+        streamingMessageIdRef.current = crypto.randomUUID();
+      }
+
+      if (segment.final) {
+        // Final segment — emit completed assistant message
+        onAssistantMessageRef.current?.({
+          content: accumulated,
+          timestamp: new Date().toISOString(),
+          messageId: streamingMessageIdRef.current,
+        });
+        // Signal streaming is done
+        onAssistantStreamingRef.current?.({
+          content: '',
+          isFinal: true,
+          messageId: streamingMessageIdRef.current,
+        });
+        // Reset for next turn
+        agentSegmentsRef.current = new Map();
+        streamingMessageIdRef.current = null;
+      } else {
+        // Partial — stream to UI
+        onAssistantStreamingRef.current?.({
+          content: accumulated,
+          isFinal: false,
+          messageId: streamingMessageIdRef.current,
+        });
+      }
     }
   }, []);
 
@@ -93,6 +144,7 @@ export default function useVoiceModeChat({
       });
 
       room.on(RoomEvent.DataReceived, handleDataReceived);
+      room.on(RoomEvent.TranscriptionReceived, handleTranscriptionReceived);
 
       room.on(RoomEvent.Disconnected, () => {
         setStatus('idle');
@@ -140,7 +192,7 @@ export default function useVoiceModeChat({
       setStatus('error');
       setIsActive(false);
     }
-  }, [sessionId, conversationId, viewMode, llmSettings, handleDataReceived, onConversationId]);
+  }, [sessionId, conversationId, viewMode, llmSettings, handleDataReceived, handleTranscriptionReceived, onConversationId]);
 
   // ── Disconnect ──────────────────────────────────────────────────────
   const disconnect = useCallback(() => {

@@ -142,6 +142,9 @@ export default function FullScreenChat({
   }, []);
 
   // ── Voice mode (LiveKit) ──────────────────────────────────────────────
+  const [voiceStreamingContent, setVoiceStreamingContent] = useState('');
+  const [voiceStreamingMessageId, setVoiceStreamingMessageId] = useState(null);
+
   const handleVoiceUserMessage = useCallback(({ content, timestamp }) => {
     onAddVoiceMessage?.({
       id: crypto.randomUUID(),
@@ -153,9 +156,13 @@ export default function FullScreenChat({
     });
   }, [onAddVoiceMessage]);
 
-  const handleVoiceAssistantMessage = useCallback(({ content, timestamp }) => {
+  const handleVoiceAssistantMessage = useCallback(({ content, timestamp, messageId }) => {
+    // Clear streaming state
+    setVoiceStreamingContent('');
+    setVoiceStreamingMessageId(null);
+    // Add final message
     onAddVoiceMessage?.({
-      id: crypto.randomUUID(),
+      id: messageId || crypto.randomUUID(),
       role: 'assistant',
       content,
       timestamp: timestamp ? new Date(timestamp) : new Date(),
@@ -163,6 +170,16 @@ export default function FullScreenChat({
       toolCalls: [],
     });
   }, [onAddVoiceMessage]);
+
+  const handleVoiceAssistantStreaming = useCallback(({ content, isFinal, messageId }) => {
+    if (isFinal) {
+      setVoiceStreamingContent('');
+      setVoiceStreamingMessageId(null);
+    } else {
+      setVoiceStreamingContent(content);
+      setVoiceStreamingMessageId(messageId);
+    }
+  }, []);
 
   const {
     isActive: isVoiceModeConnected,
@@ -179,6 +196,7 @@ export default function FullScreenChat({
     llmSettings,
     onUserMessage: handleVoiceUserMessage,
     onAssistantMessage: handleVoiceAssistantMessage,
+    onAssistantStreaming: handleVoiceAssistantStreaming,
   });
 
   const stopDictation = useCallback(() => {
@@ -255,7 +273,7 @@ export default function FullScreenChat({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, streamingContent]);
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, streamingContent, voiceStreamingContent]);
   useEffect(() => { resizeTextarea(); }, [inputValue, resizeTextarea]);
   useEffect(() => { if (!isOpen) { disposeAudioRecording(); disconnectVoiceMode(); } }, [isOpen, disposeAudioRecording, disconnectVoiceMode]);
   useEffect(() => () => { disposeAudioRecording(); }, [disposeAudioRecording]);
@@ -510,7 +528,7 @@ export default function FullScreenChat({
               <ChatMessage key={msg.id} message={msg} />
             ))}
 
-            {/* Currently streaming message */}
+            {/* Currently streaming message (text chat) */}
             {isStreaming && (
               <ChatMessage
                 message={{
@@ -524,6 +542,22 @@ export default function FullScreenChat({
                 isStreaming
                 streamingContent={streamingContent}
                 streamingToolResults={streamingToolResults}
+              />
+            )}
+
+            {/* Currently streaming voice assistant message */}
+            {voiceStreamingContent && voiceStreamingMessageId && (
+              <ChatMessage
+                message={{
+                  id: voiceStreamingMessageId,
+                  role: 'assistant',
+                  content: '',
+                  timestamp: null,
+                  images: [],
+                  toolCalls: [],
+                }}
+                isStreaming
+                streamingContent={voiceStreamingContent}
               />
             )}
 
