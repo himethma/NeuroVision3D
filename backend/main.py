@@ -866,7 +866,7 @@ async def get_voice_chat_token(session_id: str, body: VoiceModeTokenRequest):
     if not lk_url or not lk_api_key or not lk_api_secret:
         raise HTTPException(status_code=500, detail="LiveKit not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET in .env")
 
-    # Create room via LiveKit API
+    # Create room and dispatch voice agent via LiveKit API
     lk_api = LiveKitAPI(
         url=lk_url,
         api_key=lk_api_key,

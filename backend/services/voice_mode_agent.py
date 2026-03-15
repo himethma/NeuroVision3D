@@ -69,6 +69,9 @@ def build_chat_context(session_id: str, conversation_id: str, system_prompt: str
 async def entrypoint(ctx: JobContext):
     """LiveKit agent entrypoint -- called when a participant connects."""
 
+    # Must connect first — room metadata is only available after joining.
+    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+
     metadata = json.loads(ctx.room.metadata or "{}")
     session_id = metadata.get("session_id")
     conversation_id = metadata.get("conversation_id")
@@ -80,11 +83,10 @@ async def entrypoint(ctx: JobContext):
 
     # Load conversation history from disk (the agent worker is a separate
     # process so it won't have anything in memory yet).
-    _load_all_from_disk(session_id, RESULTS_DIR)
+    if session_id:
+        _load_all_from_disk(session_id, RESULTS_DIR)
 
     chat_ctx = build_chat_context(session_id, conversation_id, system_prompt)
-
-    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
 
     agent = Agent(
         instructions=system_prompt,
@@ -101,7 +103,7 @@ async def entrypoint(ctx: JobContext):
             temperature=0.4,
         ),
         tts=cartesia.TTS(
-            model_id="sonic-2",
+            model="sonic-2",
         ),
     )
 
