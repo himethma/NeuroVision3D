@@ -172,7 +172,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
   }, [sessionId, conversationId, loadConversationList]);
 
   // ── Send a message ─────────────────────────────────────────────────────
-  const sendMessage = useCallback(async (text, images = []) => {
+  const sendMessage = useCallback(async (text, images = [], tool = null) => {
     if (!text.trim() || !sessionId) return;
 
     if (abortRef.current) {
@@ -202,6 +202,7 @@ export default function useCopilotChat(sessionId, viewMode, llmSettings) {
         viewMode,
         llmSettings,
         images,
+        tool,
         conversationId,  // may be null — backend will create a new conversation
       );
 

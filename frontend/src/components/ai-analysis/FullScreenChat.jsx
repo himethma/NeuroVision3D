@@ -69,10 +69,7 @@ export default function FullScreenChat({
   const [confirmClear, setConfirmClear] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
-  const [selectedTools, setSelectedTools] = useState({
-    render_segmented_mri_slice: false,
-    annotate_mri_slice: false,
-  });
+  const [selectedTool, setSelectedTool] = useState(null);
   const plusMenuRef = useRef(null);
   const toolsMenuRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -222,11 +219,12 @@ export default function FullScreenChat({
   const handleSubmit = useCallback(() => {
     if ((!inputValue.trim() && attachments.length === 0) || isStreaming || isDictationActive || isTranscribing) return;
     const images = attachments.map((a) => ({ plane: a.plane, sliceIndex: a.sliceIndex, base64: a.base64 }));
-    onSendMessage(inputValue.trim(), images);
+    const tool = selectedTool || null;
+    onSendMessage(inputValue.trim(), images, tool);
     setInputValue('');
     setAttachments([]);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
-  }, [inputValue, isStreaming, isDictationActive, isTranscribing, onSendMessage, attachments]);
+  }, [inputValue, isStreaming, isDictationActive, isTranscribing, onSendMessage, attachments, selectedTool]);
 
   const handleAttachSlice = useCallback((attachment) => {
     setAttachments((prev) => [...prev, { ...attachment, id: crypto.randomUUID() }]);
@@ -450,7 +448,7 @@ export default function FullScreenChat({
                       <button
                         key={q}
                         className="bg-white hover:bg-slate-50 text-slate-600 text-sm px-4 py-2 rounded-full border border-slate-200 shadow-sm transition-colors"
-                        onClick={() => { onSendMessage(q); }}
+                        onClick={() => { onSendMessage(q, [], selectedTool || null); }}
                         type="button"
                       >
                         {q}
@@ -583,32 +581,45 @@ export default function FullScreenChat({
                     {isToolsMenuOpen && (
                       <div className="absolute bottom-[calc(100%+0.5rem)] left-0 min-w-[240px] bg-white rounded-xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.15)] border border-slate-200 py-2 z-50">
                         <div className="px-4 py-2 text-xs font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1">
-                          Available Tools
+                          Select One Tool
                         </div>
                         <label className="flex items-center justify-between px-4 py-2.5 hover:bg-slate-50 cursor-pointer">
                           <span className="text-sm font-medium text-slate-700 flex items-center gap-2">
                             <span className="material-symbols-outlined text-[16px] text-slate-400">layers</span>
                             Solid Segmentation
                           </span>
-                          <input
-                            type="checkbox"
-                            className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4"
-                            checked={selectedTools.render_segmented_mri_slice}
-                            onChange={(e) => setSelectedTools(prev => ({ ...prev, render_segmented_mri_slice: e.target.checked }))}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTool((prev) => (prev === 'render_segmented_mri_slice' ? null : 'render_segmented_mri_slice'))}
+                            className={`h-4 w-4 rounded-full border flex items-center justify-center transition-colors ${selectedTool === 'render_segmented_mri_slice' ? 'border-primary bg-primary/10' : 'border-slate-300 bg-white'}`}
+                            aria-pressed={selectedTool === 'render_segmented_mri_slice'}
+                            aria-label="Select Solid Segmentation tool"
+                          >
+                            {selectedTool === 'render_segmented_mri_slice' && (
+                              <span className="h-2 w-2 rounded-full bg-primary" />
+                            )}
+                          </button>
                         </label>
                         <label className="flex items-center justify-between px-4 py-2.5 hover:bg-slate-50 cursor-pointer">
                           <span className="text-sm font-medium text-slate-700 flex items-center gap-2">
                             <span className="material-symbols-outlined text-[16px] text-slate-400">draw</span>
                             Contour Annotation
                           </span>
-                          <input
-                            type="checkbox"
-                            className="rounded border-slate-300 text-primary focus:ring-primary h-4 w-4"
-                            checked={selectedTools.annotate_mri_slice}
-                            onChange={(e) => setSelectedTools(prev => ({ ...prev, annotate_mri_slice: e.target.checked }))}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTool((prev) => (prev === 'annotate_mri_slice' ? null : 'annotate_mri_slice'))}
+                            className={`h-4 w-4 rounded-full border flex items-center justify-center transition-colors ${selectedTool === 'annotate_mri_slice' ? 'border-primary bg-primary/10' : 'border-slate-300 bg-white'}`}
+                            aria-pressed={selectedTool === 'annotate_mri_slice'}
+                            aria-label="Select Contour Annotation tool"
+                          >
+                            {selectedTool === 'annotate_mri_slice' && (
+                              <span className="h-2 w-2 rounded-full bg-primary" />
+                            )}
+                          </button>
                         </label>
+                        <div className="px-4 pt-2 pb-1 text-[11px] text-slate-500 border-t border-slate-100 mt-1">
+                          {selectedTool ? 'Selected tool will be forced for the next message.' : 'No tool selected. AI decides automatically.'}
+                        </div>
                       </div>
                     )}
                   </div>

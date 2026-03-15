@@ -714,57 +714,83 @@ def sanitize_hallucinated_images(text: str) -> tuple:
 
 # ── Text-based ReAct ────────────────────────────────────────────────────
 
-_TEXT_REACT_TOOL_INSTRUCTIONS = """
-
-TOOL CALLING INSTRUCTIONS:
-You have access to the following tools that you MUST call when appropriate:
-
-Tool 1: render_segmented_mri_slice
-Description: Render an MRI brain slice with solid color-filled tumor segmentation overlay.
-Parameters (JSON object):
-  - plane (required, string): 'axial', 'coronal', or 'sagittal'
-  - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
-  - modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.
-
-Tool 2: annotate_mri_slice
-Description: Render an MRI brain slice with tumor contour outlines and text labels.
-Parameters (JSON object):
-  - plane (required, string): 'axial', 'coronal', or 'sagittal'
-  - slice_index (optional, int): Specific slice number. Omit for tumor center of mass.
-  - modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.
-  - show_labels (optional, bool): Show text labels on tumor regions. Defaults to true.
-  - highlight_region (optional, string): Highlight a specific region: 'necrotic', 'edema', or 'enhancing'.
-
-Use render_segmented_mri_slice for quick color-filled overview, annotate_mri_slice for detailed contour annotation.
-
-When you decide to use a tool, output EXACTLY this format on its own lines:
-
-Action: <tool_name>
-Action Input: <json_args>
-
-Examples:
-Action: render_segmented_mri_slice
-Action Input: {"plane": "axial"}
-
-Action: annotate_mri_slice
-Action Input: {"plane": "coronal", "highlight_region": "edema"}
-
-After you output the action, STOP generating text. The system will execute the tool and deliver the image to the user, then provide the result metadata as:
-
-[Tool result: {metadata}]
-
-After receiving the tool result, respond naturally to the user. Briefly acknowledge what was generated and add relevant context from the analysis data. Do NOT describe or interpret the image contents. Do NOT fabricate measurements or clinical findings.
-
-CRITICAL RULES:
-- When the user asks to SEE, SHOW, VISUALIZE, or DEMONSTRATE a slice/view/image, you MUST use the Action format above.
-- Do NOT describe what an image would show — actually call the tool to generate it.
-- The Action Input MUST be valid JSON.
-- Output ONLY ONE Action per response.
-- Do NOT output any text after the Action Input line."""
+TOOL_PROMPT_SPECS: Dict[str, Dict[str, Any]] = {
+    "render_segmented_mri_slice": {
+        "description": "Render an MRI brain slice with solid color-filled tumor segmentation overlay.",
+        "parameters": [
+            "plane (required, string): 'axial', 'coronal', or 'sagittal'",
+            "slice_index (optional, int): Specific slice number. Omit for tumor center of mass.",
+            "modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.",
+        ],
+        "example": '{"plane": "axial"}',
+    },
+    "annotate_mri_slice": {
+        "description": "Render an MRI brain slice with tumor contour outlines and text labels.",
+        "parameters": [
+            "plane (required, string): 'axial', 'coronal', or 'sagittal'",
+            "slice_index (optional, int): Specific slice number. Omit for tumor center of mass.",
+            "modality (optional, string): 'flair', 't1ce', 't2', or 't1'. Defaults to 'flair'.",
+            "show_labels (optional, bool): Show text labels on tumor regions. Defaults to true.",
+            "highlight_region (optional, string): Highlight a specific region: 'necrotic', 'edema', or 'enhancing'.",
+        ],
+        "example": '{"plane": "coronal", "highlight_region": "edema"}',
+    },
+}
 
 
-def _augment_prompt_for_text_react(system_prompt: str) -> str:
-    return system_prompt + _TEXT_REACT_TOOL_INSTRUCTIONS
+def _build_text_react_tool_instructions(active_tool_dict: Dict[str, Any], forced_tool_name: Optional[str] = None) -> str:
+    tool_names = list(active_tool_dict.keys())
+    if not tool_names:
+        return "\n\nTOOL CALLING INSTRUCTIONS:\nNo tools are available for this request."
+
+    tool_blocks = []
+    for idx, tool_name in enumerate(tool_names, start=1):
+        spec = TOOL_PROMPT_SPECS.get(tool_name, {})
+        description = spec.get("description", "No description available.")
+        params = spec.get("parameters", [])
+        params_text = "\n".join([f"  - {p}" for p in params]) if params else "  - None"
+        example_args = spec.get("example", "{}")
+        tool_blocks.append(
+            f"Tool {idx}: {tool_name}\n"
+            f"Description: {description}\n"
+            f"Parameters (JSON object):\n{params_text}\n"
+            f"Example:\nAction: {tool_name}\nAction Input: {example_args}"
+        )
+
+    selected_rule = ""
+    if forced_tool_name and forced_tool_name in active_tool_dict:
+        selected_rule = (
+            f"\n- The user explicitly selected '{forced_tool_name}'. "
+            "You MUST call that tool in this response before finalizing your answer."
+        )
+
+    tools_section = "\n\n".join(tool_blocks)
+    return (
+        "\n\nTOOL CALLING INSTRUCTIONS:\n"
+        "You have access to the following tools:\n\n"
+        f"{tools_section}\n\n"
+        "When you decide to use a tool, output EXACTLY this format on its own lines:\n\n"
+        "Action: <tool_name>\n"
+        "Action Input: <json_args>\n\n"
+        "After you output the action, STOP generating text. The system will execute the tool and deliver the image to the user, then provide metadata as:\n\n"
+        "[Tool result: {metadata}]\n\n"
+        "After receiving the tool result, respond naturally to the user. Briefly acknowledge what was generated and add relevant context from the analysis data. Do NOT describe or interpret the image contents. Do NOT fabricate measurements or clinical findings.\n\n"
+        "CRITICAL RULES:\n"
+        "- When the user asks to SEE, SHOW, VISUALIZE, or DEMONSTRATE a slice/view/image, use the Action format above.\n"
+        "- Do NOT describe what an image would show — call a tool to generate it.\n"
+        "- The Action Input MUST be valid JSON.\n"
+        "- Output ONLY ONE Action per response.\n"
+        "- Do NOT output any text after the Action Input line."
+        f"{selected_rule}"
+    )
+
+
+def _augment_prompt_for_text_react(
+    system_prompt: str,
+    active_tool_dict: Dict[str, Any],
+    forced_tool_name: Optional[str] = None,
+) -> str:
+    return system_prompt + _build_text_react_tool_instructions(active_tool_dict, forced_tool_name)
 
 
 _ACTION_PATTERN = re.compile(
@@ -798,6 +824,7 @@ def create_chat_agent(
     results_dir: Path,
     config: dict,
     view_mode: str = "patient",
+    tool_name: Optional[str] = None,
 ):
     """Create a chat agent configured for this session."""
     llm_config = config.get("llm", {})
@@ -817,19 +844,35 @@ def create_chat_agent(
 
     system_prompt = build_chat_system_prompt(session_id, sessions, view_mode)
 
+    if tool_name and tool_name in AVAILABLE_TOOLS:
+        active_tool_dict = {tool_name: AVAILABLE_TOOLS[tool_name]}
+        forced_tool_name = tool_name
+    else:
+        active_tool_dict = dict(AVAILABLE_TOOLS)
+        forced_tool_name = None
+
+    active_tools = list(active_tool_dict.values())
+
+    if forced_tool_name:
+        system_prompt += (
+            "\n\nIMPORTANT TOOL SELECTION:\n"
+            f"The user explicitly selected '{forced_tool_name}'. "
+            "You MUST call this tool in your next response before finalizing your answer."
+        )
+
     if tool_calling_mode == "text_react":
-        return llm, system_prompt, True
+        return llm, system_prompt, True, active_tool_dict, forced_tool_name
 
     if tool_calling_mode == "native":
-        agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
-        return agent, system_prompt, False
+        agent = create_react_agent(llm, active_tools, prompt=system_prompt)
+        return agent, system_prompt, False, active_tool_dict, forced_tool_name
 
     try:
-        agent = create_react_agent(llm, _ALL_TOOL_LIST, prompt=system_prompt)
-        return agent, system_prompt, False
+        agent = create_react_agent(llm, active_tools, prompt=system_prompt)
+        return agent, system_prompt, False, active_tool_dict, forced_tool_name
     except Exception as exc:
         print(f"[chat_agent] Native tool calling unavailable ({exc}), using text-based ReAct")
-        return llm, system_prompt, True
+        return llm, system_prompt, True, active_tool_dict, forced_tool_name
 
 
 # ── SSE streaming generator ─────────────────────────────────────────────
@@ -838,12 +881,14 @@ async def _stream_text_react_response(
     llm: ChatOpenAI,
     system_prompt: str,
     input_messages: list,
+    active_tool_dict: Dict[str, Any],
+    forced_tool_name: Optional[str],
     session_id: str,
     conv_id: str,
     results_dir: Path,
 ) -> AsyncGenerator[str, None]:
     """Text-based ReAct loop for models without native tool calling."""
-    augmented_prompt = _augment_prompt_for_text_react(system_prompt)
+    augmented_prompt = _augment_prompt_for_text_react(system_prompt, active_tool_dict, forced_tool_name)
     messages = [SystemMessage(content=augmented_prompt)] + input_messages
 
     full_content = ""
@@ -869,7 +914,7 @@ async def _stream_text_react_response(
 
             tool_name, tool_args = _parse_text_react_action(accumulated)
 
-            if tool_name and tool_name in AVAILABLE_TOOLS:
+            if tool_name and tool_name in active_tool_dict:
                 pre_action = _strip_action_block(accumulated)
                 if pre_action:
                     yield f"data: {json.dumps({'type': 'token', 'content': pre_action})}\n\n"
@@ -878,7 +923,7 @@ async def _stream_text_react_response(
                 yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'args': tool_args})}\n\n"
 
                 try:
-                    raw_result = AVAILABLE_TOOLS[tool_name].invoke(tool_args)
+                    raw_result = active_tool_dict[tool_name].invoke(tool_args)
                     result = raw_result if isinstance(raw_result, dict) else _extract_tool_result(raw_result)
                 except Exception as exc:
                     result = {"error": str(exc)}
@@ -920,6 +965,7 @@ async def stream_chat_response(
     config: dict,
     view_mode: str = "patient",
     conversation_id: Optional[str] = None,
+    tool: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream agent response as SSE events.
 
@@ -946,8 +992,8 @@ async def stream_chat_response(
         set_tool_context(session_id, sessions, results_dir)
 
         # Create agent
-        agent_or_llm, system_prompt, use_text_react = create_chat_agent(
-            session_id, sessions, results_dir, config, view_mode
+        agent_or_llm, system_prompt, use_text_react, active_tool_dict, forced_tool_name = create_chat_agent(
+            session_id, sessions, results_dir, config, view_mode, tool_name=tool
         )
 
         # Append user message to history
@@ -963,6 +1009,8 @@ async def stream_chat_response(
                 llm=agent_or_llm,
                 system_prompt=system_prompt,
                 input_messages=input_messages,
+                active_tool_dict=active_tool_dict,
+                forced_tool_name=forced_tool_name,
                 session_id=session_id,
                 conv_id=conv_id,
                 results_dir=results_dir,

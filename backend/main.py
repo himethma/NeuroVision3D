@@ -73,6 +73,7 @@ class ChatRequest(BaseModel):
     view_mode: Literal['patient', 'radiologist'] = 'patient'
     conversation_id: Optional[str] = None
     llm_settings: Optional[LlmSettingsRequest] = None
+    tool: Optional[str] = None
 
 
 # Provider base URL mapping for custom LLM mode
@@ -735,6 +736,7 @@ async def chat_with_copilot(session_id: str, body: ChatRequest):
             config=effective_config,
             view_mode=body.view_mode,
             conversation_id=body.conversation_id,
+            tool=body.tool,
         ),
         media_type="text/event-stream",
         headers={

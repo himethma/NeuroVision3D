@@ -94,7 +94,7 @@ export const getAnalysisResult = async (sessionId) => {
 };
 
 // Chat endpoints (uses raw fetch for SSE streaming support)
-export const sendChatMessage = (sessionId, message, viewMode, llmSettings, images = [], conversationId = null) => {
+export const sendChatMessage = (sessionId, message, viewMode, llmSettings, images = [], tool = null, conversationId = null) => {
     const body = {
         message,
         view_mode: viewMode,
@@ -111,6 +111,10 @@ export const sendChatMessage = (sessionId, message, viewMode, llmSettings, image
             slice_index: img.sliceIndex,
             base64: img.base64,
         }));
+    }
+
+    if (tool) {
+        body.tool = tool;
     }
 
     return fetch(`/api/chat/${sessionId}`, {
