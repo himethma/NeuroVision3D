@@ -61,6 +61,7 @@ class LlmSettingsRequest(BaseModel):
     provider: Optional[str] = None
     model: Optional[str] = None
     apiToken: Optional[str] = None
+    ollamaUrl: Optional[str] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -143,6 +144,34 @@ app.mount("/results", StaticFiles(directory=str(RESULTS_DIR)), name="results")
 @app.get("/")
 async def root():
     return {"message": "NeuroVision API - Brain Tumor Segmentation", "version": "1.0.0"}
+
+
+@app.get("/api/ollama/models")
+async def get_ollama_models():
+    import subprocess
+    try:
+        # Run ollama list command
+        result = subprocess.run(["ollama", "list"], capture_output=True, text=True, check=True)
+        # Parse output skipping the header row
+        lines = result.stdout.strip().split('\n')[1:]
+        models = []
+        for line in lines:
+            if not line.strip():
+                continue
+            parts = line.split()
+            if len(parts) >= 1:
+                model_name = parts[0]
+                models.append({"id": model_name, "name": model_name})
+        return {"models": models}
+    except FileNotFoundError:
+        # ollama is not installed or not in PATH
+        return {"models": []}
+    except subprocess.CalledProcessError:
+        # ollama command failed (e.g., daemon not running)
+        return {"models": []}
+    except Exception as e:
+        print(f"Error fetching ollama models: {e}")
+        return {"models": []}
 
 
 @app.get("/health")
@@ -614,7 +643,14 @@ async def run_analysis(session_id: str, background_tasks: BackgroundTasks, body:
         if ls.provider in PROVIDERS_REQUIRING_KEY and not (ls.apiToken or '').strip():
             raise HTTPException(status_code=400, detail=f"API token required for provider: {ls.provider}")
 
-        effective_config['llm']['base_url'] = PROVIDER_BASE_URLS[ls.provider]
+        base_url = PROVIDER_BASE_URLS[ls.provider]
+        if ls.provider == 'ollama' and ls.ollamaUrl:
+            base_url = ls.ollamaUrl
+            # Ensure it ends with /v1
+            if not base_url.endswith('/v1') and not base_url.endswith('/api'):
+                base_url = base_url.rstrip('/') + '/v1'
+
+        effective_config['llm']['base_url'] = base_url
         effective_config['llm']['model'] = ls.model
         if ls.apiToken:
             effective_config['llm']['api_key'] = ls.apiToken
@@ -677,7 +713,14 @@ async def chat_with_copilot(session_id: str, body: ChatRequest):
             raise HTTPException(status_code=400, detail="Model is required for custom mode")
         if ls.provider in PROVIDERS_REQUIRING_KEY and not (ls.apiToken or '').strip():
             raise HTTPException(status_code=400, detail=f"API token required for provider: {ls.provider}")
-        effective_config['llm']['base_url'] = PROVIDER_BASE_URLS[ls.provider]
+        
+        base_url = PROVIDER_BASE_URLS[ls.provider]
+        if ls.provider == 'ollama' and ls.ollamaUrl:
+            base_url = ls.ollamaUrl
+            if not base_url.endswith('/v1') and not base_url.endswith('/api'):
+                base_url = base_url.rstrip('/') + '/v1'
+                
+        effective_config['llm']['base_url'] = base_url
         effective_config['llm']['model'] = ls.model
         if ls.apiToken:
             effective_config['llm']['api_key'] = ls.apiToken

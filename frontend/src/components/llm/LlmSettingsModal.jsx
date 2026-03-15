@@ -6,7 +6,13 @@ export default function LlmSettingsModal({ isOpen, onClose, settings, onApply })
   const [draftProvider, setDraftProvider] = useState(settings.provider);
   const [draftModel, setDraftModel] = useState(settings.model);
   const [draftToken, setDraftToken] = useState(settings.apiToken);
+  const [draftOllamaUrl, setDraftOllamaUrl] = useState(settings.ollamaUrl || 'http://localhost:11434');
   const [validationError, setValidationError] = useState(null);
+
+  // New state for dynamic Ollama models
+  const [ollamaModels, setOllamaModels] = useState([]);
+  const [ollamaLoading, setOllamaLoading] = useState(false);
+  const [ollamaError, setOllamaError] = useState(null);
 
   // Reset draft state when modal opens
   useEffect(() => {
@@ -15,6 +21,7 @@ export default function LlmSettingsModal({ isOpen, onClose, settings, onApply })
       setDraftProvider(settings.provider);
       setDraftModel(settings.model);
       setDraftToken(settings.apiToken);
+      setDraftOllamaUrl(settings.ollamaUrl || 'http://localhost:11434');
       setValidationError(null);
     }
   }, [isOpen, settings]);
@@ -31,24 +38,73 @@ export default function LlmSettingsModal({ isOpen, onClose, settings, onApply })
 
   const selectedProviderConfig = LLM_PROVIDERS.find((p) => p.id === draftProvider);
 
+  // Fetch Ollama models when provider is ollama
+  useEffect(() => {
+    if (isOpen && draftProvider === 'ollama') {
+      let isMounted = true;
+      const fetchModels = async () => {
+        setOllamaLoading(true);
+        setOllamaError(null);
+        try {
+          // This should point to the backend URL
+          const response = await fetch('http://localhost:8000/api/ollama/models');
+          if (!response.ok) throw new Error('Failed to fetch models');
+          const data = await response.json();
+          if (isMounted) {
+            setOllamaModels(data.models || []);
+            // Auto-select first model if none selected and models exist
+            if (data.models?.length > 0 && !data.models.find(m => m.id === draftModel)) {
+              setDraftModel(data.models[0].id);
+            }
+          }
+        } catch (err) {
+          if (isMounted) setOllamaError(err.message);
+        } finally {
+          if (isMounted) setOllamaLoading(false);
+        }
+      };
+      // For dynamic models we don't clear the selected immediately, 
+      // let the fetch resolve existing model or pick the first
+      fetchModels();
+      
+      return () => { isMounted = false; };
+    }
+  }, [isOpen, draftProvider]);
+
   const handleProviderChange = useCallback((newProviderId) => {
     setDraftProvider(newProviderId);
     setValidationError(null);
     const providerConfig = LLM_PROVIDERS.find((p) => p.id === newProviderId);
-    if (providerConfig?.models?.length) {
+    
+    // For static models, select first
+    if (providerConfig?.models?.length && newProviderId !== 'ollama') {
       setDraftModel(providerConfig.models[0].id);
+    } else if (newProviderId === 'ollama' && ollamaModels.length > 0) {
+      setDraftModel(ollamaModels[0].id);
+    } else if (newProviderId === 'ollama') {
+        // Prevent clearing draftModel if switching back and forth, fetch will handle it
     }
-  }, []);
+  }, [ollamaModels]);
 
   const handleApply = useCallback(() => {
     if (draftMode === 'custom') {
+      const provider = LLM_PROVIDERS.find((p) => p.id === draftProvider);
+      
+      // Validation for provider and model
       if (!draftProvider || !draftModel) {
         setValidationError('Provider and model are required.');
         return;
       }
-      const provider = LLM_PROVIDERS.find((p) => p.id === draftProvider);
+      
+      // Validation for API Key
       if (provider?.requiresApiKey && !draftToken.trim()) {
         setValidationError('API token is required for this provider.');
+        return;
+      }
+      
+      // Validation for Ollama URL
+      if (provider?.requiresUrl && !draftOllamaUrl.trim()) {
+        setValidationError('Ollama URL is required.');
         return;
       }
     }
@@ -58,9 +114,10 @@ export default function LlmSettingsModal({ isOpen, onClose, settings, onApply })
       provider: draftProvider,
       model: draftModel,
       apiToken: draftToken,
+      ollamaUrl: draftOllamaUrl,
     });
     onClose();
-  }, [draftMode, draftProvider, draftModel, draftToken, onApply, onClose]);
+  }, [draftMode, draftProvider, draftModel, draftToken, draftOllamaUrl, onApply, onClose]);
 
   if (!isOpen) return null;
 
@@ -200,44 +257,92 @@ export default function LlmSettingsModal({ isOpen, onClose, settings, onApply })
                     Model
                   </label>
                   <div className="relative">
-                    <select
-                      className="block w-full rounded-lg border-slate-300 bg-white py-2.5 px-3 text-sm text-slate-900 shadow-sm focus:border-primary focus:ring-primary"
-                      value={draftModel}
-                      onChange={(e) => {
-                        setDraftModel(e.target.value);
-                        setValidationError(null);
-                      }}
-                    >
-                      {selectedProviderConfig?.models?.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
+                    {draftProvider === 'ollama' ? (
+                      <select
+                        className="block w-full rounded-lg border-slate-300 bg-white py-2.5 px-3 text-sm text-slate-900 shadow-sm focus:border-primary focus:ring-primary"
+                        value={draftModel}
+                        onChange={(e) => {
+                          setDraftModel(e.target.value);
+                          setValidationError(null);
+                        }}
+                        disabled={ollamaLoading || ollamaModels.length === 0}
+                      >
+                        {ollamaLoading ? (
+                          <option value="">Loading models...</option>
+                        ) : ollamaModels.length === 0 ? (
+                          <option value="">No models found</option>
+                        ) : (
+                          ollamaModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    ) : (
+                      <select
+                        className="block w-full rounded-lg border-slate-300 bg-white py-2.5 px-3 text-sm text-slate-900 shadow-sm focus:border-primary focus:ring-primary"
+                        value={draftModel}
+                        onChange={(e) => {
+                          setDraftModel(e.target.value);
+                          setValidationError(null);
+                        }}
+                      >
+                        {selectedProviderConfig?.models?.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    
+                    {draftProvider === 'ollama' && !ollamaLoading && ollamaModels.length === 0 && (
+                      <p className="mt-1 text-xs text-amber-600">
+                        Run <code>ollama pull &lt;model&gt;</code> in terminal to install a model.
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="space-y-1.5 md:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
-                    API Token
+                    {selectedProviderConfig?.requiresUrl ? 'Ollama Server URL' : 'API Token'}
                   </label>
                   <div className="relative">
-                    <input
-                      className="block w-full rounded-lg border-slate-300 py-2.5 px-3 text-sm shadow-sm focus:border-primary focus:ring-primary placeholder:text-slate-400 pr-10"
-                      type="password"
-                      placeholder={selectedProviderConfig?.requiresApiKey ? 'sk-...' : 'Optional for this provider'}
-                      value={draftToken}
-                      onChange={(e) => {
-                        setDraftToken(e.target.value);
-                        setValidationError(null);
-                      }}
-                    />
+                    {selectedProviderConfig?.requiresUrl ? (
+                      <input
+                        className="block w-full rounded-lg border-slate-300 py-2.5 px-3 text-sm shadow-sm focus:border-primary focus:ring-primary placeholder:text-slate-400 pr-10"
+                        type="url"
+                        placeholder="http://localhost:11434"
+                        value={draftOllamaUrl}
+                        onChange={(e) => {
+                          setDraftOllamaUrl(e.target.value);
+                          setValidationError(null);
+                        }}
+                      />
+                    ) : (
+                      <input
+                        className="block w-full rounded-lg border-slate-300 py-2.5 px-3 text-sm shadow-sm focus:border-primary focus:ring-primary placeholder:text-slate-400 pr-10"
+                        type="password"
+                        placeholder={selectedProviderConfig?.requiresApiKey ? 'sk-...' : 'Optional for this provider'}
+                        value={draftToken}
+                        onChange={(e) => {
+                          setDraftToken(e.target.value);
+                          setValidationError(null);
+                        }}
+                      />
+                    )}
+                    
                     <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
-                      <span className="material-symbols-outlined text-lg">key</span>
+                      <span className="material-symbols-outlined text-lg">
+                        {selectedProviderConfig?.requiresUrl ? 'link' : 'key'}
+                      </span>
                     </div>
                   </div>
                   <p className="text-[10px] text-slate-500 flex items-center gap-1 mt-1">
                     <span className="material-symbols-outlined text-[12px]">lock</span>
-                    Keys are stored locally in your browser and never sent to our servers.
+                    {selectedProviderConfig?.requiresUrl 
+                      ? 'URL is stored locally and never sent to our servers.' 
+                      : 'Keys are stored locally in your browser and never sent to our servers.'}
                   </p>
                 </div>
               </div>

@@ -56,11 +56,10 @@ export const LLM_PROVIDERS = [
     name: 'Ollama',
     baseUrl: 'http://localhost:11434/v1',
     requiresApiKey: false,
-    models: [
-      { id: 'llava', name: 'LLaVA' },
-      { id: 'llava:13b', name: 'LLaVA 13B' },
-      { id: 'bakllava', name: 'BakLLaVA' },
-    ],
+    requiresUrl: true,
+    defaultUrl: 'http://localhost:11434',
+    isLocal: true,
+    models: [],
   },
 ];
 
@@ -69,6 +68,7 @@ export const DEFAULT_LLM_SETTINGS = {
   provider: 'openai',
   model: 'gpt-4o',
   apiToken: '',
+  ollamaUrl: 'http://localhost:11434',
 };
 
 export const LOCALSTORAGE_KEY = 'neurovision.llm_settings.v1';
