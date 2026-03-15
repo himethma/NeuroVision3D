@@ -30,6 +30,8 @@ const envName = config.envName || 'venv';
 const condaExe = config.condaExe || process.env.CONDA_EXE || (isWin ? 'conda.exe' : 'conda');
 const backendPort = Number(config.backendPort || 8000);
 const frontendPort = Number(config.frontendPort || 5173);
+const livekitPort = Number(config.livekitPort || 7880);
+const voiceAgentWorker = config.voiceAgentWorker || null;
 
 const backendCwd = path.join(rootDir, backendDir);
 const frontendCwd = path.join(rootDir, frontendDir);
@@ -102,6 +104,42 @@ function spawnFrontend() {
   const npmCmd = isWin ? 'npm.cmd' : 'npm';
   return spawn(npmCmd, ['run', 'dev'], {
     cwd: frontendCwd,
+    env: process.env,
+  });
+}
+
+function spawnLiveKit() {
+  const bin = isWin ? 'livekit-server.exe' : 'livekit-server';
+  try {
+    execFileSync(isWin ? 'where' : 'which', [bin], { stdio: 'ignore' });
+  } catch {
+    console.warn(`\n⚠  '${bin}' not found in PATH. Skipping local LiveKit server.`);
+    console.warn('   Install it with: brew install livekit  (macOS)  or see https://docs.livekit.io/home/self-hosting/local\n');
+    return null;
+  }
+  return spawn(bin, ['--dev', '--bind', '0.0.0.0', '--port', String(livekitPort)], {
+    env: process.env,
+  });
+}
+
+function spawnVoiceAgent() {
+  const script = path.join(backendCwd, voiceAgentWorker);
+  if (!fs.existsSync(script)) {
+    console.warn(`\n⚠  Voice agent worker not found: ${script}. Skipping.\n`);
+    return null;
+  }
+
+  if (envProvider === 'conda') {
+    return spawn(condaExe, ['run', '-n', envName, 'python', script, 'start'], {
+      cwd: backendCwd,
+      env: process.env,
+    });
+  }
+
+  const usesVenv = envProvider === 'venv' || envProvider === 'virtualenv';
+  const pythonCmd = usesVenv ? resolveVenvPython() : resolveSystemPython();
+  return spawn(pythonCmd, [script, 'start'], {
+    cwd: backendCwd,
     env: process.env,
   });
 }
@@ -210,8 +248,29 @@ async function start() {
   await ensurePortFree('Backend', backendPort);
   await ensurePortFree('Frontend', frontendPort);
 
+  // Optionally start LiveKit + voice agent if configured
+  let livekit = null;
+  let voiceAgent = null;
+
+  if (voiceAgentWorker) {
+    await ensurePortFree('LiveKit', livekitPort);
+    livekit = spawnLiveKit();
+    if (livekit) {
+      prefixStream('livekit', livekit.stdout);
+      prefixStream('livekit', livekit.stderr);
+    }
+  }
+
   const backend = spawnBackend();
   const frontend = spawnFrontend();
+
+  if (voiceAgentWorker) {
+    voiceAgent = spawnVoiceAgent();
+    if (voiceAgent) {
+      prefixStream('voice-agent', voiceAgent.stdout);
+      prefixStream('voice-agent', voiceAgent.stderr);
+    }
+  }
 
   let frontendOpened = false;
   function maybeOpenFrontend(line) {
@@ -240,6 +299,8 @@ async function start() {
     shuttingDown = true;
     if (backend && !backend.killed) backend.kill('SIGTERM');
     if (frontend && !frontend.killed) frontend.kill('SIGTERM');
+    if (voiceAgent && !voiceAgent.killed) voiceAgent.kill('SIGTERM');
+    if (livekit && !livekit.killed) livekit.kill('SIGTERM');
     process.exit(code);
   }
 
@@ -260,6 +321,22 @@ async function start() {
       shutdown(0);
     }
   });
+
+  // Voice agent/livekit exits are non-fatal — log warning but don't shut down
+  if (livekit) {
+    livekit.on('exit', (code) => {
+      if (!shuttingDown && code !== 0) {
+        console.warn(`[livekit] LiveKit server exited with code ${code}`);
+      }
+    });
+  }
+  if (voiceAgent) {
+    voiceAgent.on('exit', (code) => {
+      if (!shuttingDown && code !== 0) {
+        console.warn(`[voice-agent] Voice agent worker exited with code ${code}`);
+      }
+    });
+  }
 
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
