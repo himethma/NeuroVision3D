@@ -88,8 +88,32 @@ async def entrypoint(ctx: JobContext):
 
     chat_ctx = build_chat_context(session_id, conversation_id, system_prompt)
 
+    # Wrap the medical system prompt with voice-specific instructions so the
+    # LLM responds in natural conversational speech, not written text.
+    voice_instructions = (
+        "You are in a live voice conversation. Your responses will be spoken "
+        "aloud via text-to-speech, NOT displayed as text. You MUST follow "
+        "these rules strictly:\n"
+        "- Respond in natural, conversational spoken language.\n"
+        "- NEVER use markdown, headers, bullet points, numbered lists, bold, "
+        "italics, or any formatting.\n"
+        "- NEVER use symbols like #, *, -, or colons to structure your output.\n"
+        "- Weave information naturally into flowing sentences and paragraphs, "
+        "the way a doctor would explain things verbally in person.\n"
+        "- Keep responses concise. Aim for 2-4 short sentences per turn unless "
+        "the user asks for a detailed explanation.\n"
+        "- Use simple transitions like 'also', 'and', 'on top of that', "
+        "'another thing to mention' instead of lists.\n"
+        "- Spell out abbreviations and numbers naturally (say 'about 59 cubic "
+        "centimeters' not '58.7 cm³').\n"
+        "- If the user asks a broad question, give a brief high-level answer "
+        "first, then offer to go deeper on specific parts.\n\n"
+        "Here is your medical context and role:\n"
+    )
+    full_instructions = voice_instructions + system_prompt
+
     agent = Agent(
-        instructions=system_prompt,
+        instructions=full_instructions,
         chat_ctx=chat_ctx,
         vad=silero.VAD.load(),
         stt=deepgram.STT(
