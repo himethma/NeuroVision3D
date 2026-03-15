@@ -71,7 +71,7 @@ export default function FullScreenChat({
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [selectedTools, setSelectedTools] = useState({
     render_segmented_mri_slice: false,
-    annotate_mri_slice: true,
+    annotate_mri_slice: false,
   });
   const plusMenuRef = useRef(null);
   const toolsMenuRef = useRef(null);
