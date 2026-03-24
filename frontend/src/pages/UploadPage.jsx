@@ -240,41 +240,7 @@ function UploadPage() {
                             />
                         </div>
 
-                        <div className="mt-8 border-t border-slate-200 pt-8 dark:border-[#243647]">
-                            <div className="mb-4 flex items-center justify-between px-2">
-                                <h3 className="text-lg font-bold text-slate-900 dark:text-white font-display">Recent Projects</h3>
-                                <button type="button" className="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
-                                    View All <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-                                </button>
-                            </div>
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                                <RecentProjectCard
-                                    name="Patient_042_FLAIR"
-                                    status="active"
-                                    updated="Last edited 2 hours ago"
-                                    tags={[
-                                        { label: 'Tumor Seg', tone: 'blue' },
-                                        { label: 'AI', tone: 'purple' },
-                                    ]}
-                                />
-                                <RecentProjectCard
-                                    name="Patient_039_T1c"
-                                    status="idle"
-                                    updated="Last edited yesterday"
-                                    tags={[
-                                        { label: 'Volumetry', tone: 'orange' },
-                                    ]}
-                                />
-                                <RecentProjectCard
-                                    name="Patient_035_DWI"
-                                    status="idle"
-                                    updated="Last edited 3 days ago"
-                                    tags={[
-                                        { label: 'Draft', tone: 'slate' },
-                                    ]}
-                                />
-                            </div>
-                        </div>
+
 
                         <footer className="mt-8 pb-8 text-center">
                             <div className="inline-flex items-center gap-2 text-xs text-slate-400 dark:text-slate-600">
@@ -389,38 +355,6 @@ function ModalityRow({ label, required, file, onSelect, accept, directory, icon 
     );
 }
 
-function RecentProjectCard({ name, status, updated, tags }) {
-    const statusDot = status === 'active' ? 'bg-emerald-500' : 'bg-transparent';
-    return (
-        <div className="group cursor-pointer rounded-lg border border-slate-200 bg-surface-light p-4 transition-all hover:border-primary/50 dark:border-[#243647] dark:bg-surface-dark">
-            <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-slate-400">person</span>
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">{name}</span>
-                </div>
-                <span className={`h-2 w-2 rounded-full ${statusDot}`}></span>
-            </div>
-            <p className="mb-3 text-xs text-slate-500 dark:text-[#93adc8]">{updated}</p>
-            <div className="flex gap-2">
-                {tags.map((tag) => (
-                    <span
-                        key={tag.label}
-                        className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                            tag.tone === 'blue'
-                                ? 'border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                                : tag.tone === 'purple'
-                                    ? 'border-purple-500/20 bg-purple-500/10 text-purple-600 dark:text-purple-400'
-                                    : tag.tone === 'orange'
-                                        ? 'border-orange-500/20 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                                        : 'border-slate-500/20 bg-slate-500/10 text-slate-600 dark:text-slate-400'
-                        }`}
-                    >
-                        {tag.label}
-                    </span>
-                ))}
-            </div>
-        </div>
-    );
-}
+
 
 export default UploadPage;
