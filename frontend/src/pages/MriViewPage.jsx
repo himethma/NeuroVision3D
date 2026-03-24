@@ -152,10 +152,11 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                   <label key={mod.id} className="flex items-center justify-between group cursor-pointer p-2 rounded hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
                     <div className="flex items-center gap-3">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="modality"
                         checked={checked}
-                      onChange={() => setActiveModality(mod.id)}
-                        className="h-4 w-4 rounded border-slate-300 bg-white text-primary checked:bg-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none custom-checkbox"
+                        onChange={() => setActiveModality(mod.id)}
+                        className="h-4 w-4 rounded-full border-slate-300 bg-white text-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none cursor-pointer"
                       />
                       <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900">{mod.label}</span>
                     </div>
