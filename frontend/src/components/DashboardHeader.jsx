@@ -60,6 +60,13 @@ export default function DashboardHeader({ activeTab, onTabChange, rightActions }
 
       {/* Right side: Actions */}
       <div className="flex items-center gap-3">
+        <button
+          onClick={() => navigate('/')}
+          className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-sm font-bold rounded-lg shadow-sm transition-all"
+        >
+          <span className="material-symbols-outlined text-[18px]">add</span>
+          <span>New Scan</span>
+        </button>
         {rightActions}
       </div>
     </header>
