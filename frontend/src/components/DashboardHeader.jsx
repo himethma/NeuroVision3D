@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import Logo from '../assets/Logo.svg';
+import LogoText from '../assets/LogoText.svg';
 
 /**
  * Shared Dashboard Header component
@@ -23,11 +24,11 @@ export default function DashboardHeader({ activeTab, onTabChange, rightActions }
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm shrink-0 z-20">
       {/* Left side: Logo & Title */}
       <div className="flex items-center gap-3 text-slate-900">
-        <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shadow-sm p-1.5">
+        <div className="w-8 h-8 flex items-center justify-center overflow-hidden">
           <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
         </div>
-        <div>
-          <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
+        <div className="h-5">
+          <img src={LogoText} alt="NeuroScout AI" className="h-full w-auto object-contain" />
         </div>
       </div>
 

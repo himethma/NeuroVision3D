@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import { useState, useRef } from 'react';
 import Logo from '../assets/Logo.svg';
+import LogoText from '../assets/LogoText.svg';
 
 function UploadPage() {
     const navigate = useNavigate();
@@ -91,11 +92,11 @@ function UploadPage() {
                 <header className="sticky top-0 z-50 flex items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 bg-background-light/80 px-6 py-3 backdrop-blur-md dark:border-[#243647] dark:bg-background-dark/80 lg:px-10">
                     <div className="flex items-center gap-4">
                         <div className="h-8 w-8">
-                            <img src={Logo} alt="Logo" className="h-full w-full object-contain" />
+                            <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
                         </div>
-                        <h2 className="text-lg font-bold leading-tight tracking-[-0.015em] font-display lg:text-xl">
-                            NeuroSeg Platform
-                        </h2>
+                        <div className="h-5">
+                            <img src={LogoText} alt="NeuroSeg Platform" className="h-full w-auto object-contain" />
+                        </div>
                     </div>
                     <div className="flex gap-3">
                         <button
