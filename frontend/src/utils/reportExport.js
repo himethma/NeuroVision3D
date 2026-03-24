@@ -38,10 +38,11 @@ const CW = PW - M * 2; // 180mm content width
 // RGB tuples
 const C = {
   headerDark: [15, 23, 42],  // slate-900
-  primary: [59, 130, 246],  // blue-500
+  primary: [37, 99, 235],  // blue-600
   primaryDark: [30, 64, 175],  // blue-800
   white: [255, 255, 255],
   slate900: [15, 23, 42],
+  slate800: [30, 41, 59],
   slate700: [51, 65, 85],
   slate600: [71, 85, 105],
   slate500: [100, 116, 139],
@@ -111,11 +112,11 @@ function rule(doc, y, color = C.slate200) {
 /** Section header with left accent bar; returns new y */
 function sectionHeader(doc, title, y, color = C.primary) {
   doc.setFillColor(...color);
-  doc.rect(M, y, 3, 6.5, 'F');
+  doc.rect(M, y, 4, 6.5, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...C.slate700);
-  doc.text(title.toUpperCase(), M + 6, y + 4.8);
+  doc.setFontSize(10);
+  doc.setTextColor(...C.slate800);
+  doc.text(title.toUpperCase(), M + 7.5, y + 4.8);
   return y + 13;
 }
 
@@ -133,22 +134,22 @@ function pageHeader(doc, subtitle) {
 }
 
 /** Styled text box with background and border; returns y after */
-function summaryBox(doc, text, y, bg = C.blue50, border = C.blue200, fontSize = 10) {
-  const pad = 5;
+function summaryBox(doc, text, y, bg = C.slate50, border = C.slate200, fontSize = 9.5) {
+  const pad = 6;
   const inner = CW - pad * 2;
   doc.setFontSize(fontSize);
   doc.setFont('helvetica', 'normal');
   const lines = doc.splitTextToSize(text || '', inner);
   const lineH = 5;
   const boxH = lines.length * lineH + pad * 2 + 2;
-  y = checkBreak(doc, y, boxH + 4);
+  y = checkBreak(doc, y, boxH + 6);
   doc.setFillColor(...bg);
   doc.setDrawColor(...border);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(M, y, CW, boxH, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, y, CW, boxH, 3, 3, 'FD');
   doc.setTextColor(...C.slate700);
   doc.text(lines, M + pad, y + pad + 3.5);
-  return y + boxH + 6;
+  return y + boxH + 8;
 }
 
 /** Progress bar */
@@ -232,14 +233,14 @@ function disclaimerBox(doc, y) {
   const lines = doc.splitTextToSize(MSG, CW - pad * 2);
   const lineH = 4.5;
   const boxH = lines.length * lineH + pad * 2 + 6;
-  y = checkBreak(doc, y, boxH + 4);
+  y = checkBreak(doc, y, boxH + 6);
   doc.setFillColor(...C.amber50);
   doc.setDrawColor(...C.amber400);
-  doc.setLineWidth(0.5);
-  doc.roundedRect(M, y, CW, boxH, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, y, CW, boxH, 3, 3, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(...C.amber700);
+  doc.setTextColor(...C.amber800);
   doc.text('Important Disclaimer', M + pad, y + pad + 3.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -300,18 +301,14 @@ export async function exportPatientReport(analysisResult) {
   doc.addImage(logoPng, 'PNG', M, 8.5, 18, 15);
   doc.addImage(logoTextPng, 'PNG', M + 22, 11, 43, 6);
   // Subtitle
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(148, 163, 184);
   doc.text('PATIENT DIAGNOSTIC REPORT', M + 22, 24);
   // Right side
   doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
-  doc.text(new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), PW - M, 16, { align: 'right' });
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.setFontSize(9.5);
-  doc.text('ID: PT-2024-8832', PW - M, 24, { align: 'right' });
+  doc.text(new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), PW - M, 20, { align: 'right' });
 
   let y = 44;
 
@@ -392,23 +389,23 @@ export async function exportPatientReport(analysisResult) {
 
     doc.setFillColor(...stat.bg);
     doc.setDrawColor(...C.slate200);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(cx, cy, cardW, cardH, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...C.slate500);
-    doc.text(stat.label, cx + cardW / 2, cy + 6.5, { align: 'center' });
+    doc.setLineWidth(0.2);
+    doc.roundedRect(cx, cy, cardW, cardH, 3, 3, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12.5);
-    doc.setTextColor(...C.slate900);
+    doc.setFontSize(7.5);
+    doc.setTextColor(...C.slate500);
+    doc.text(stat.label.toUpperCase(), cx + cardW / 2, cy + 6.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(...C.slate800);
     const valLines = doc.splitTextToSize(stat.value, cardW - 4);
     doc.text(valLines[0], cx + cardW / 2, cy + 17, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
-    doc.setTextColor(...C.slate400);
+    doc.setTextColor(...C.slate500);
     doc.text(stat.unit, cx + cardW / 2, cy + 24, { align: 'center' });
   });
 
@@ -527,12 +524,10 @@ export async function exportRadiologistReport(analysisResult) {
   doc.addImage(logoPng, 'PNG', M, 10.5, 18, 15);
   doc.addImage(logoTextPng, 'PNG', M + 22, 12, 43, 6);
   // Subtitle
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(148, 163, 184);
   doc.text('RADIOLOGIST REPORT  \u2022  MULTI-PARAMETRIC MRI RADIOMICS', M + 22, 24);
-  doc.setFontSize(7.5);
-  doc.text('Radiomics v2.1', M + 22, 31);
   // Right side metadata
   doc.setFontSize(8);
   doc.setTextColor(...C.white);
