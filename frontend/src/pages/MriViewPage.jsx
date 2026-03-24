@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
+import Logo from '../assets/Logo.svg';
 
 export default function MriViewPage({ isActive, onOpenSettings }) {
   const navigate = useNavigate();
@@ -113,8 +114,8 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
     <div className="bg-background-light text-slate-900 font-display h-screen flex flex-col overflow-hidden selection:bg-primary/30">
       <header className="flex items-center justify-between whitespace-nowrap border-b border-border-light bg-surface-light px-6 py-3 shrink-0 z-20 shadow-sm">
         <div className="flex items-center gap-4">
-          <div className="size-8 text-primary flex items-center justify-center">
-            <span className="material-symbols-outlined text-3xl">neurology</span>
+          <div className="size-8 flex items-center justify-center">
+            <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
           </div>
           <div>
             <h2 className="text-slate-900 text-lg font-bold leading-tight tracking-tight">NeuroView</h2>

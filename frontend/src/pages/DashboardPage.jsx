@@ -13,6 +13,7 @@ import Viewer3D from '../components/Viewer3D';
 import SliceViewer from '../components/SliceViewer';
 import ProcessingStatus from '../components/ProcessingStatus';
 import ReconstructionPanel from '../components/ReconstructionPanel';
+import Logo from '../assets/Logo.svg';
 /* eslint-disable react-hooks/set-state-in-effect */
 
 function DashboardPage() {
@@ -79,11 +80,10 @@ function DashboardPage() {
         <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
             <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
                 <div className="flex items-center gap-3 text-slate-900">
-                    <div className="w-10 h-10 rounded-xl bg-blue-100 text-primary flex items-center justify-center shadow-sm">
-                        <Brain className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shadow-sm p-1.5">
+                        <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
                     </div>
                     <div>
-                        <p className="text-[11px] uppercase tracking-[0.25em] text-slate-500 leading-tight">neurology</p>
                         <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
                     </div>
                 </div>

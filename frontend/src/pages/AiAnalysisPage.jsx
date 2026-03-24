@@ -14,17 +14,17 @@ import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatient from '../components/ai-analysis/AiAnalysisPatient';
 import AiAnalysisRadiologist from '../components/ai-analysis/AiAnalysisRadiologist';
 import ExportReportModal from '../components/ai-analysis/ExportReportModal';
+import Logo from '../assets/Logo.svg';
 
 function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, startAnalysis, canRunAnalysis, isAnalyzing, hasValidResult, onExportReport }) {
   const navigate = useNavigate();
   return (
     <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
       <div className="flex items-center gap-3 text-slate-900">
-        <div className="w-10 h-10 rounded-xl bg-blue-100 text-primary flex items-center justify-center shadow-sm">
-          <Brain className="w-5 h-5" />
+        <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shadow-sm p-1.5">
+          <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
         </div>
         <div>
-          <p className="text-[11px] uppercase tracking-[0.25em] text-slate-500 leading-tight">neurology</p>
           <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
         </div>
       </div>
