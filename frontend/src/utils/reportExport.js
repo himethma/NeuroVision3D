@@ -1,8 +1,33 @@
 /**
- * PDF report export utility for NeuroScout AI.
+ * PDF report export utility for NeuroVision.
  * Uses jsPDF + jspdf-autotable with dynamic imports to keep the main bundle lean.
  */
 import { getGradeAndConfidence, formatTumorType } from '../components/ai-analysis/llmHelpers';
+import logoSvgRaw from '../assets/Logo.svg?raw';
+import logoTextSvgRaw from '../../../logo/LogoText.svg?raw';
+
+async function loadSvgAsImage(svgString, targetWidth, targetHeight) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const whiteSvg = svgString.replace(/#040728/g, '#FFFFFF');
+    const blob = new Blob([whiteSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Failed to load SVG'));
+    };
+    img.src = url;
+  });
+}
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const PW = 210;
@@ -99,7 +124,7 @@ function pageHeader(doc, subtitle) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...C.slate500);
-  doc.text('NeuroScout AI', M, M + 5);
+  doc.text('NeuroVision', M, M + 5);
   doc.setFont('helvetica', 'normal');
   doc.text(`  \u2022  ${subtitle}`, M + 22, M + 5);
   doc.setDrawColor(...C.slate200);
@@ -231,7 +256,7 @@ function addFooter(doc, reportTitle) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(...C.slate400);
-  doc.text(`NeuroScout AI  \u2022  ${reportTitle}  \u2022  CONFIDENTIAL`, M, PH - 3.5);
+  doc.text(`NeuroVision  \u2022  ${reportTitle}  \u2022  CONFIDENTIAL`, M, PH - 3.5);
   doc.text(`Page ${pageNum} of ${totalPages}`, PW - M, PH - 3.5, { align: 'right' });
 }
 
@@ -248,6 +273,11 @@ function applyFooters(doc, reportTitle) {
 export async function exportPatientReport(analysisResult) {
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
+
+  const [logoPng, logoTextPng] = await Promise.all([
+    loadSvgAsImage(logoSvgRaw, 456, 380),
+    loadSvgAsImage(logoTextSvgRaw, 886, 123)
+  ]);
 
   const bc    = analysisResult?.backend_computations;
   const llm   = analysisResult?.llm_analysis;
@@ -266,22 +296,14 @@ export async function exportPatientReport(analysisResult) {
   // Accent stripe
   doc.setFillColor(...C.primary);
   doc.rect(0, 32, PW, 2, 'F');
-  // Logo mark
-  doc.setFillColor(...C.primaryDark);
-  doc.roundedRect(M, 8, 14, 16, 2, 2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...C.white);
-  doc.text('N', M + 7, 18.5, { align: 'center' });
-  // Title
-  doc.setFontSize(18);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.text('NeuroScout AI', M + 18, 16);
+  // Logos
+  doc.addImage(logoPng, 'PNG', M, 8.5, 18, 15);
+  doc.addImage(logoTextPng, 'PNG', M + 22, 11, 43, 6);
+  // Subtitle
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('PATIENT DIAGNOSTIC REPORT', M + 18, 24);
+  doc.text('PATIENT DIAGNOSTIC REPORT', M + 22, 24);
   // Right side
   doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
@@ -465,13 +487,18 @@ export async function exportPatientReport(analysisResult) {
   disclaimerBox(doc, y);
 
   applyFooters(doc, 'Patient Diagnostic Report');
-  doc.save(`NeuroScout_Patient_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`NeuroVision_Patient_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 // ── Radiologist Report ────────────────────────────────────────────────────────
 export async function exportRadiologistReport(analysisResult) {
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
+
+  const [logoPng, logoTextPng] = await Promise.all([
+    loadSvgAsImage(logoSvgRaw, 456, 380),
+    loadSvgAsImage(logoTextSvgRaw, 886, 123)
+  ]);
 
   const bc    = analysisResult?.backend_computations;
   const llm   = analysisResult?.llm_analysis;
@@ -496,24 +523,16 @@ export async function exportRadiologistReport(analysisResult) {
   doc.rect(0, 0, PW, 35, 'F');
   doc.setFillColor(...C.primary);
   doc.rect(0, 35, PW, 2, 'F');
-  // Logo
-  doc.setFillColor(...C.primaryDark);
-  doc.roundedRect(M, 9, 14, 17, 2, 2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...C.white);
-  doc.text('N', M + 7, 19.5, { align: 'center' });
-  // Title
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.text('NeuroScout AI', M + 18, 17);
+  // Logos
+  doc.addImage(logoPng, 'PNG', M, 10.5, 18, 15);
+  doc.addImage(logoTextPng, 'PNG', M + 22, 12, 43, 6);
+  // Subtitle
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('RADIOLOGIST REPORT  \u2022  MULTI-PARAMETRIC MRI RADIOMICS', M + 18, 24);
+  doc.text('RADIOLOGIST REPORT  \u2022  MULTI-PARAMETRIC MRI RADIOMICS', M + 22, 24);
   doc.setFontSize(7.5);
-  doc.text('Radiomics v2.1', M + 18, 31);
+  doc.text('Radiomics v2.1', M + 22, 31);
   // Right side metadata
   doc.setFontSize(8);
   doc.setTextColor(...C.white);
@@ -783,5 +802,5 @@ export async function exportRadiologistReport(analysisResult) {
   disclaimerBox(doc, y);
 
   applyFooters(doc, 'Radiologist Diagnostic Report');
-  doc.save(`NeuroScout_Radiologist_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`NeuroVision_Radiologist_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
