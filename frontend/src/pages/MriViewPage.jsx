@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
@@ -18,6 +18,41 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
     downloadProject,
   } = useSessionContext();
   const viewerRef = useRef(null);
+  const mainRef = useRef(null);
+
+  const [orthoWidth, setOrthoWidth] = useState(() => {
+    const saved = localStorage.getItem('mriViewOrthoWidth');
+    return saved ? parseFloat(saved) : 33.33;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('mriViewOrthoWidth', orthoWidth.toString());
+  }, [orthoWidth]);
+
+  const handleMouseDown = useCallback((e) => {
+    e.preventDefault();
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handleMouseMove = (moveEvent) => {
+      if (!mainRef.current) return;
+      const rect = mainRef.current.getBoundingClientRect();
+      const newWidth = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+      if (newWidth >= 15 && newWidth <= 85) {
+        setOrthoWidth(newWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  }, []);
 
   useEffect(() => {
     if (!sessionId) navigate('/');
@@ -258,8 +293,11 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
           </div>
         </aside>
 
-        <main className="flex-1 min-h-0 grid grid-cols-12 h-full bg-slate-200 gap-[1px]">
-          <div className="col-span-4 flex flex-col h-full min-h-0 bg-white">
+        <main ref={mainRef} className="flex-1 min-h-0 flex h-full bg-slate-200">
+          <div 
+            className="flex flex-col h-full min-h-0 bg-white shrink-0"
+            style={{ width: `calc(${orthoWidth}% - 2px)` }}
+          >
             <div className="h-10 border-b border-border-light bg-surface-light flex items-center px-4 shrink-0">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Orthogonal Views</h3>
             </div>
@@ -386,7 +424,16 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
             </div>
           </div>
 
-          <div className="col-span-8 relative bg-black overflow-hidden flex flex-col">
+          {/* Draggable Divider */}
+          <div 
+            className="w-1 bg-slate-300 hover:bg-primary cursor-col-resize shrink-0 transition-colors z-30 flex items-center justify-center group touch-none relative"
+            onMouseDown={handleMouseDown}
+          >
+            <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize"></div>
+            <div className="h-8 w-px bg-slate-500 group-hover:bg-white rounded-full"></div>
+          </div>
+
+          <div className="flex-1 relative bg-black overflow-hidden flex flex-col min-w-0">
             <div className="absolute inset-0 bg-gradient-to-br from-[#0c1218] via-[#111921] to-black z-0"></div>
             <div className="absolute top-4 left-4 right-4 z-20 flex justify-between items-start pointer-events-none">
               <div className="bg-white/90 backdrop-blur-md border border-slate-200 p-3 rounded-lg pointer-events-auto shadow-lg">
