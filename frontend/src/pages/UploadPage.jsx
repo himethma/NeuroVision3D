@@ -11,6 +11,7 @@ function UploadPage() {
     const [dicomFolders, setDicomFolders] = useState({ flair: null, t1ce: null, t2: null, t1: null });
     const [uploadingType, setUploadingType] = useState(null);
     const [uploadError, setUploadError] = useState(null);
+    const [isProjectLoading, setIsProjectLoading] = useState(false);
 
     const projectFileInputRef = useRef(null);
 
@@ -72,11 +73,14 @@ function UploadPage() {
     const handleProjectFileSelect = async (event) => {
         const file = event.target.files?.[0];
         if (file) {
+            setIsProjectLoading(true);
             try {
                 await loadFromProject(file);
                 navigate('/dashboard');
             } catch (error) {
                 setUploadError('Failed to load project: ' + error.message);
+            } finally {
+                setIsProjectLoading(false);
             }
             event.target.value = '';
         }
@@ -101,11 +105,20 @@ function UploadPage() {
                     <div className="flex gap-3">
                         <button
                             type="button"
-                            className="group hidden h-10 items-center justify-center gap-2 overflow-hidden rounded-lg bg-slate-200 px-4 text-sm font-bold leading-normal tracking-[0.015em] text-slate-900 transition-all hover:bg-slate-300 dark:bg-[#243647] dark:text-white dark:hover:bg-[#324a61] sm:flex"
-                            onClick={() => projectFileInputRef.current?.click()}
+                            className={`group hidden h-10 items-center justify-center gap-2 overflow-hidden rounded-lg px-4 text-sm font-bold leading-normal tracking-[0.015em] transition-all sm:flex ${
+                                isProjectLoading
+                                    ? 'opacity-70 cursor-not-allowed bg-slate-300 text-slate-500 dark:bg-[#243647] dark:text-slate-400'
+                                    : 'bg-slate-200 text-slate-900 hover:bg-slate-300 dark:bg-[#243647] dark:text-white dark:hover:bg-[#324a61]'
+                            }`}
+                            onClick={() => !isProjectLoading && projectFileInputRef.current?.click()}
+                            disabled={isProjectLoading}
                         >
-                            <span className="material-symbols-outlined text-[20px]">folder_open</span>
-                            <span className="truncate">Load Saved Project</span>
+                            {isProjectLoading ? (
+                                <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
+                            ) : (
+                                <span className="material-symbols-outlined text-[20px]">folder_open</span>
+                            )}
+                            <span className="truncate">{isProjectLoading ? 'Loading...' : 'Load Saved Project'}</span>
                         </button>
                         <input
                             type="file"
