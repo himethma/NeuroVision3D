@@ -13,7 +13,7 @@ import Viewer3D from '../components/Viewer3D';
 import SliceViewer from '../components/SliceViewer';
 import ProcessingStatus from '../components/ProcessingStatus';
 import ReconstructionPanel from '../components/ReconstructionPanel';
-import Logo from '../assets/Logo.svg';
+import DashboardHeader from '../components/DashboardHeader';
 /* eslint-disable react-hooks/set-state-in-effect */
 
 function DashboardPage() {
@@ -78,60 +78,30 @@ function DashboardPage() {
 
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-            <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
-                <div className="flex items-center gap-3 text-slate-900">
-                    <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shadow-sm p-1.5">
-                        <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
-                    </div>
-                    <div>
-                        <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
-                    </div>
-                </div>
-
-                <div className="hidden lg:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-                    <div className="flex h-10 items-center justify-center rounded-lg bg-slate-100 p-1 border border-slate-200">
+            <DashboardHeader
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                rightActions={
+                    <>
+                        {isReadyToSave && (
+                            <button
+                                className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm"
+                                onClick={downloadProject}
+                            >
+                                <Download size={16} className="mr-2" />
+                                Save Project
+                            </button>
+                        )}
                         <button
-                            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${activeTab === 'mri'
-                                ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-                                : 'text-slate-500 hover:text-slate-900'
-                                }`}
-                            onClick={() => setActiveTab('mri')}
+                            className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-semibold leading-normal transition-colors shadow-sm"
+                            onClick={handleNewScan}
                         >
-                            <Eye size={16} className="mr-2" />
-                            MRI View
+                            <RefreshCw size={16} className="mr-2" />
+                            New Scan
                         </button>
-                        <button
-                            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${activeTab === 'analysis'
-                                ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-                                : 'text-slate-500 hover:text-slate-900'
-                                }`}
-                            onClick={() => setActiveTab('analysis')}
-                        >
-                            <MessageSquare size={16} className="mr-2" />
-                            AI Analysis
-                        </button>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                    {isReadyToSave && (
-                        <button
-                            className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm"
-                            onClick={downloadProject}
-                        >
-                            <Download size={16} className="mr-2" />
-                            Save Project
-                        </button>
-                    )}
-                    <button
-                        className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-semibold leading-normal transition-colors shadow-sm"
-                        onClick={handleNewScan}
-                    >
-                        <RefreshCw size={16} className="mr-2" />
-                        New Scan
-                    </button>
-                </div>
-            </header>
+                    </>
+                }
+            />
 
             <main className="flex-1 overflow-hidden">
                 {activeTab === 'mri' ? (

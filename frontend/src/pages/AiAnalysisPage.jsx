@@ -14,88 +14,8 @@ import { useSessionContext } from '../context/SessionContext';
 import AiAnalysisPatient from '../components/ai-analysis/AiAnalysisPatient';
 import AiAnalysisRadiologist from '../components/ai-analysis/AiAnalysisRadiologist';
 import ExportReportModal from '../components/ai-analysis/ExportReportModal';
-import Logo from '../assets/Logo.svg';
+import DashboardHeader from '../components/DashboardHeader';
 
-function HeaderTabs({ active, canSaveProject, onSaveProject, onOpenSettings, startAnalysis, canRunAnalysis, isAnalyzing, hasValidResult, onExportReport }) {
-  const navigate = useNavigate();
-  return (
-    <header className="relative flex items-center justify-between whitespace-nowrap border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
-      <div className="flex items-center gap-3 text-slate-900">
-        <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center shadow-sm p-1.5">
-          <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
-        </div>
-        <div>
-          <h2 className="text-lg font-bold leading-tight">NeuroScout AI</h2>
-        </div>
-      </div>
-
-      <div className="hidden lg:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div className="flex h-10 items-center justify-center rounded-lg bg-slate-100 p-1 border border-slate-200">
-          <button
-            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${active === 'mri'
-              ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-              : 'text-slate-500 hover:text-slate-900'}`}
-            onClick={() => navigate('/dashboard/mri')}
-          >
-            <Eye size={16} className="mr-2" />
-            MRI View
-          </button>
-          <button
-            className={`flex h-full items-center justify-center rounded px-6 text-sm font-medium transition-colors ${active === 'analysis'
-              ? 'bg-white text-primary font-semibold shadow-sm border border-slate-200/50'
-              : 'text-slate-500 hover:text-slate-900'}`}
-            onClick={() => navigate('/dashboard/analysis')}
-          >
-            <MessageSquare size={16} className="mr-2" />
-            AI Analysis
-          </button>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3">
-        {hasValidResult && (
-          <button
-            className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            onClick={startAnalysis}
-            disabled={!canRunAnalysis || isAnalyzing}
-            title="Re-analyze"
-          >
-            {isAnalyzing ? (
-              <Loader2 className="w-[18px] h-[18px] animate-spin text-primary" />
-            ) : (
-              <span className="material-symbols-outlined text-[18px]">refresh</span>
-            )}
-          </button>
-        )}
-        <button
-          className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
-          onClick={onOpenSettings}
-          title="AI Model Settings"
-        >
-          <span className="material-symbols-outlined text-[18px]">psychology</span>
-        </button>
-        <button
-          className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
-          onClick={onSaveProject}
-          disabled={!canSaveProject}
-          title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
-        >
-          <Save size={16} className="mr-2" />
-          Save Project
-        </button>
-        <button
-          className="flex items-center justify-center rounded-lg h-9 px-4 bg-primary hover:bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold leading-normal transition-colors shadow-lg shadow-blue-500/20"
-          onClick={onExportReport}
-          disabled={!hasValidResult}
-          title={hasValidResult ? 'Export PDF report' : 'Run analysis first'}
-        >
-          <Download size={16} className="mr-2" />
-          Export Report
-        </button>
-      </div>
-    </header>
-  );
-}
 
 export default function AiAnalysisPage({ isActive, onOpenSettings }) {
   const navigate = useNavigate();
@@ -122,16 +42,51 @@ export default function AiAnalysisPage({ isActive, onOpenSettings }) {
 
   return (
     <div className="h-screen bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
-      <HeaderTabs
-        active="analysis"
-        canSaveProject={canSaveProject}
-        onSaveProject={downloadProject}
-        onOpenSettings={onOpenSettings}
-        startAnalysis={startAnalysis}
-        canRunAnalysis={canRunAnalysis}
-        isAnalyzing={isAnalyzing}
-        hasValidResult={hasValidResult}
-        onExportReport={() => setShowExportModal(true)}
+      <DashboardHeader
+        activeTab="analysis"
+        rightActions={
+          <>
+            {hasValidResult && (
+              <button
+                className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={startAnalysis}
+                disabled={!canRunAnalysis || isAnalyzing}
+                title="Re-analyze"
+              >
+                {isAnalyzing ? (
+                  <Loader2 className="w-[18px] h-[18px] animate-spin text-primary" />
+                ) : (
+                  <span className="material-symbols-outlined text-[18px]">refresh</span>
+                )}
+              </button>
+            )}
+            <button
+              className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
+              onClick={onOpenSettings}
+              title="AI Model Settings"
+            >
+              <span className="material-symbols-outlined text-[18px]">psychology</span>
+            </button>
+            <button
+              className="flex items-center justify-center rounded-lg h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold leading-normal transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+              onClick={downloadProject}
+              disabled={!canSaveProject}
+              title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
+            >
+              <Save size={16} className="mr-2" />
+              Save Project
+            </button>
+            <button
+              className="flex items-center justify-center rounded-lg h-9 px-4 bg-primary hover:bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold leading-normal transition-colors shadow-lg shadow-blue-500/20"
+              onClick={() => setShowExportModal(true)}
+              disabled={!hasValidResult}
+              title={hasValidResult ? 'Export PDF report' : 'Run analysis first'}
+            >
+              <Download size={16} className="mr-2" />
+              Export Report
+            </button>
+          </>
+        }
       />
       <main className="flex-1 overflow-hidden relative">
         {!hasValidResult ? (

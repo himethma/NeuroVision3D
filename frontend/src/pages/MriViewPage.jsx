@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
-import Logo from '../assets/Logo.svg';
+import DashboardHeader from '../components/DashboardHeader';
 
 export default function MriViewPage({ isActive, onOpenSettings }) {
   const navigate = useNavigate();
@@ -112,45 +112,29 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
 
   return (
     <div className="bg-background-light text-slate-900 font-display h-screen flex flex-col overflow-hidden selection:bg-primary/30">
-      <header className="flex items-center justify-between whitespace-nowrap border-b border-border-light bg-surface-light px-6 py-3 shrink-0 z-20 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="size-8 flex items-center justify-center">
-            <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
-          </div>
-          <div>
-            <h2 className="text-slate-900 text-lg font-bold leading-tight tracking-tight">NeuroView</h2>
-          </div>
-        </div>
-        <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200 shadow-inner">
-          <button className="px-5 py-1.5 rounded-md bg-white text-slate-900 text-sm font-semibold shadow-sm border border-slate-200 transition-all">
-            MRI View
-          </button>
-          <button
-            className="px-5 py-1.5 rounded-md text-slate-500 text-sm font-medium hover:text-slate-900 hover:bg-slate-200 transition-all"
-            onClick={() => navigate('/dashboard/analysis')}
-          >
-            AI Analysis
-          </button>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
-            onClick={onOpenSettings}
-            title="AI Model Settings"
-          >
-            <span className="material-symbols-outlined text-[18px]">psychology</span>
-          </button>
-          <button
-            className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-300 disabled:hover:text-slate-700"
-            onClick={downloadProject}
-            disabled={!canSaveProject}
-            title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
-          >
-            <span className="material-symbols-outlined text-[18px]">save</span>
-            <span>Save Project</span>
-          </button>
-        </div>
-      </header>
+      <DashboardHeader
+        activeTab="mri"
+        rightActions={
+          <>
+            <button
+              className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
+              onClick={onOpenSettings}
+              title="AI Model Settings"
+            >
+              <span className="material-symbols-outlined text-[18px]">psychology</span>
+            </button>
+            <button
+              className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-300 disabled:hover:text-slate-700"
+              onClick={downloadProject}
+              disabled={!canSaveProject}
+              title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
+            >
+              <span className="material-symbols-outlined text-[18px]">save</span>
+              <span>Save Project</span>
+            </button>
+          </>
+        }
+      />
 
       <div className="flex flex-1 overflow-hidden relative">
         <aside className="w-72 bg-surface-light border-r border-border-light flex flex-col shrink-0 z-10 overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
