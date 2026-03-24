@@ -290,9 +290,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${axial.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
-                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-12 bg-red-500/30 blur-md rounded-full mix-blend-overlay"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
@@ -332,9 +329,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${sagittal.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
-                    <div className="absolute top-[60%] left-[40%] -translate-x-1/2 -translate-y-1/2 w-12 h-10 bg-yellow-500/30 blur-md rounded-full mix-blend-overlay"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
@@ -374,8 +368,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${coronal.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
