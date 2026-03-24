@@ -32,41 +32,41 @@ async function loadSvgAsImage(svgString, targetWidth, targetHeight) {
 // ── Constants ────────────────────────────────────────────────────────────────
 const PW = 210;
 const PH = 297;
-const M  = 15;
+const M = 15;
 const CW = PW - M * 2; // 180mm content width
 
 // RGB tuples
 const C = {
-  headerDark:  [15,  23,  42],  // slate-900
-  primary:     [59, 130, 246],  // blue-500
-  primaryDark: [30,  64, 175],  // blue-800
-  white:       [255, 255, 255],
-  slate900:    [15,  23,  42],
-  slate700:    [51,  65,  85],
-  slate600:    [71,  85, 105],
-  slate500:    [100, 116, 139],
-  slate400:    [148, 163, 184],
-  slate300:    [203, 213, 225],
-  slate200:    [226, 232, 240],
-  slate100:    [241, 245, 249],
-  slate50:     [248, 250, 252],
-  blue50:      [239, 246, 255],
-  blue100:     [219, 234, 254],
-  blue200:     [191, 219, 254],
-  indigo100:   [224, 231, 255],
-  purple100:   [243, 232, 255],
-  amber50:     [255, 251, 235],
-  amber100:    [254, 243, 199],
-  amber400:    [251, 191,  36],
-  amber700:    [180,  83,   9],
-  amber800:    [146,  64,  14],
-  emerald50:   [236, 253, 245],
-  emerald500:  [ 16, 185, 129],
-  emerald600:  [  5, 150, 105],
-  rose50:      [255, 241, 242],
-  rose100:     [255, 228, 230],
-  rose600:     [225,  29,  72],
-  rose700:     [190,  18,  60],
+  headerDark: [15, 23, 42],  // slate-900
+  primary: [59, 130, 246],  // blue-500
+  primaryDark: [30, 64, 175],  // blue-800
+  white: [255, 255, 255],
+  slate900: [15, 23, 42],
+  slate700: [51, 65, 85],
+  slate600: [71, 85, 105],
+  slate500: [100, 116, 139],
+  slate400: [148, 163, 184],
+  slate300: [203, 213, 225],
+  slate200: [226, 232, 240],
+  slate100: [241, 245, 249],
+  slate50: [248, 250, 252],
+  blue50: [239, 246, 255],
+  blue100: [219, 234, 254],
+  blue200: [191, 219, 254],
+  indigo100: [224, 231, 255],
+  purple100: [243, 232, 255],
+  amber50: [255, 251, 235],
+  amber100: [254, 243, 199],
+  amber400: [251, 191, 36],
+  amber700: [180, 83, 9],
+  amber800: [146, 64, 14],
+  emerald50: [236, 253, 245],
+  emerald500: [16, 185, 129],
+  emerald600: [5, 150, 105],
+  rose50: [255, 241, 242],
+  rose100: [255, 228, 230],
+  rose600: [225, 29, 72],
+  rose700: [190, 18, 60],
 };
 
 // ── Formatters ───────────────────────────────────────────────────────────────
@@ -192,7 +192,7 @@ function bulletList(doc, items, y, dotColor = C.amber400) {
     y = checkBreak(doc, y, 9);
     const isObj = item && typeof item === 'object';
     const strong = isObj ? (item.strong || '') : '';
-    const detail  = isObj ? (item.detail || '') : String(item);
+    const detail = isObj ? (item.detail || '') : String(item);
 
     doc.setFillColor(...dotColor);
     doc.circle(M + 2.5, y - 1.2, 1.5, 'F');
@@ -279,12 +279,12 @@ export async function exportPatientReport(analysisResult) {
     loadSvgAsImage(logoTextSvgRaw, 886, 123)
   ]);
 
-  const bc    = analysisResult?.backend_computations;
-  const llm   = analysisResult?.llm_analysis;
+  const bc = analysisResult?.backend_computations;
+  const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
   const { grade, confidence } = getGradeAndConfidence(llm);
   const morph = bc?.morphology;
-  const het   = bc?.heterogeneity;
+  const het = bc?.heterogeneity;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -338,7 +338,7 @@ export async function exportPatientReport(analysisResult) {
   y = checkBreak(doc, y, 70);
   y = sectionHeader(doc, 'Key Statistics', y);
 
-  const structureVal  = het?.label === 'heterogeneous' ? 'Mixed' : het?.label === 'homogeneous' ? 'Uniform' : '\u2014';
+  const structureVal = het?.label === 'heterogeneous' ? 'Mixed' : het?.label === 'homogeneous' ? 'Uniform' : '\u2014';
   const structureUnit = het?.label ? capitalize(het.label) : '\u2014';
 
   const stats = [
@@ -380,15 +380,15 @@ export async function exportPatientReport(analysisResult) {
     },
   ];
 
-  const gap   = 4;
+  const gap = 4;
   const cardW = (CW - gap * 2) / 3;
   const cardH = 28;
 
   stats.forEach((stat, i) => {
     const col = i % 3;
     const row = Math.floor(i / 3);
-    const cx  = M + col * (cardW + gap);
-    const cy  = y + row * (cardH + 4);
+    const cx = M + col * (cardW + gap);
+    const cy = y + row * (cardH + 4);
 
     doc.setFillColor(...stat.bg);
     doc.setDrawColor(...C.slate200);
@@ -418,7 +418,7 @@ export async function exportPatientReport(analysisResult) {
   y = checkBreak(doc, y, 60);
   y = sectionHeader(doc, 'Location & Context', y);
 
-  const midlineVal  = llmOk && llm.anatomical_context?.midline_shift_mm != null
+  const midlineVal = llmOk && llm.anatomical_context?.midline_shift_mm != null
     ? `${llm.anatomical_context.midline_shift_mm} mm` : '\u2014';
   const proxVentVal = llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
     ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '\u2014';
@@ -428,13 +428,13 @@ export async function exportPatientReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Property', 'Value']],
     body: [
-      ['Location',               llmOk && llm.tumor_location
+      ['Location', llmOk && llm.tumor_location
         ? `${capitalize(llm.tumor_location.hemisphere)} Hemisphere, ${capitalize(llm.tumor_location.lobe)} Lobe`
         : '\u2014'],
-      ['Depth',                  llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
-      ['Brain Shift (Midline)',   midlineVal],
-      ['Proximity to Ventricles',proxVentVal],
-      ['Surface Area',           morph ? `${fmtComma(morph.surface_area_mm2)} mm\u00B2` : '\u2014'],
+      ['Depth', llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
+      ['Brain Shift (Midline)', midlineVal],
+      ['Proximity to Ventricles', proxVentVal],
+      ['Surface Area', morph ? `${fmtComma(morph.surface_area_mm2)} mm\u00B2` : '\u2014'],
     ],
     styles: {
       fontSize: 9.5,
@@ -443,7 +443,7 @@ export async function exportPatientReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.primary, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.primary, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 70 } },
   });
@@ -500,17 +500,17 @@ export async function exportRadiologistReport(analysisResult) {
     loadSvgAsImage(logoTextSvgRaw, 886, 123)
   ]);
 
-  const bc    = analysisResult?.backend_computations;
-  const llm   = analysisResult?.llm_analysis;
+  const bc = analysisResult?.backend_computations;
+  const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
   const { grade, confidence } = getGradeAndConfidence(llm);
   const confLabel = confidence != null ? `${(confidence * 100).toFixed(1)}%` : '\u2014';
-  const morph         = bc?.morphology;
-  const het           = bc?.heterogeneity;
-  const ratios        = bc?.ratios;
-  const availSeqs     = bc?.available_sequences || [];
-  const seqLabels     = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
-  const computedAt    = bc?.computation_metadata?.computed_at
+  const morph = bc?.morphology;
+  const het = bc?.heterogeneity;
+  const ratios = bc?.ratios;
+  const availSeqs = bc?.available_sequences || [];
+  const seqLabels = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
+  const computedAt = bc?.computation_metadata?.computed_at
     ? new Date(bc.computation_metadata.computed_at).toLocaleString()
     : 'N/A';
 
@@ -553,18 +553,18 @@ export async function exportRadiologistReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Parameter', 'Value']],
     body: [
-      ['Tumor Type',             llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '\u2014'],
-      ['Predicted Grade',        safeStr(grade)],
-      ['Confidence Score',       confLabel],
-      ['Hemisphere',             llmOk ? capitalize(llm.tumor_location?.hemisphere) : '\u2014'],
-      ['Lobe',                   llmOk ? capitalize(llm.tumor_location?.lobe) : '\u2014'],
-      ['Depth',                  llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
-      ['Cortical Involvement',   llmOk ? capitalize(llm.anatomical_context?.cortical_involvement) : '\u2014'],
-      ['Necrotic / Cystic',      llmOk ? capitalize(llm.anatomical_context?.necrotic_cystic_appearance) : '\u2014'],
-      ['Heterogeneity',          capitalize(het?.label)],
-      ['Proximity to Ventricles',llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
+      ['Tumor Type', llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '\u2014'],
+      ['Predicted Grade', safeStr(grade)],
+      ['Confidence Score', confLabel],
+      ['Hemisphere', llmOk ? capitalize(llm.tumor_location?.hemisphere) : '\u2014'],
+      ['Lobe', llmOk ? capitalize(llm.tumor_location?.lobe) : '\u2014'],
+      ['Depth', llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
+      ['Cortical Involvement', llmOk ? capitalize(llm.anatomical_context?.cortical_involvement) : '\u2014'],
+      ['Necrotic / Cystic', llmOk ? capitalize(llm.anatomical_context?.necrotic_cystic_appearance) : '\u2014'],
+      ['Heterogeneity', capitalize(het?.label)],
+      ['Proximity to Ventricles', llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
         ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '\u2014'],
-      ['Midline Shift',          llmOk && llm.anatomical_context?.midline_shift_mm != null
+      ['Midline Shift', llmOk && llm.anatomical_context?.midline_shift_mm != null
         ? `${llm.anatomical_context.midline_shift_mm} mm` : '\u2014'],
     ],
     styles: {
@@ -574,7 +574,7 @@ export async function exportRadiologistReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 75 } },
   });
@@ -588,12 +588,12 @@ export async function exportRadiologistReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Property', 'Value', 'Unit']],
     body: [
-      ['Volume',       morph ? fmtComma(morph.volume_mm3) : '\u2014',          'mm\u00B3'],
-      ['Surface Area', morph ? fmtComma(morph.surface_area_mm2) : '\u2014',    'mm\u00B2'],
-      ['Max Diameter', morph ? fmtDec(morph.max_diameter_mm, 1) : '\u2014',    'mm'],
-      ['Sphericity',   morph ? fmtDec(morph.sphericity, 2) : '\u2014',         'index'],
-      ['Compactness',  morph ? fmtDec(morph.compactness, 4) : '\u2014',        'index'],
-      ['Irregularity', morph ? fmtDec(morph.irregularity, 2) : '\u2014',       'index'],
+      ['Volume', morph ? fmtComma(morph.volume_mm3) : '\u2014', 'mm\u00B3'],
+      ['Surface Area', morph ? fmtComma(morph.surface_area_mm2) : '\u2014', 'mm\u00B2'],
+      ['Max Diameter', morph ? fmtDec(morph.max_diameter_mm, 1) : '\u2014', 'mm'],
+      ['Sphericity', morph ? fmtDec(morph.sphericity, 2) : '\u2014', 'index'],
+      ['Compactness', morph ? fmtDec(morph.compactness, 4) : '\u2014', 'index'],
+      ['Irregularity', morph ? fmtDec(morph.irregularity, 2) : '\u2014', 'index'],
     ],
     styles: {
       fontSize: 9.5,
@@ -602,12 +602,12 @@ export async function exportRadiologistReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: {
       0: { fontStyle: 'bold', cellWidth: 55 },
-      1: { halign: 'right',   cellWidth: 35 },
-      2: { halign: 'left',    cellWidth: 30 },
+      1: { halign: 'right', cellWidth: 35 },
+      2: { halign: 'left', cellWidth: 30 },
     },
   });
   y = doc.lastAutoTable.finalY + 8;
@@ -682,7 +682,7 @@ export async function exportRadiologistReport(analysisResult) {
         lineWidth: 0.3,
         textColor: C.slate700,
       },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', halign: 'center', fontSize: 8.5 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', halign: 'center', fontSize: 8.5 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 26 } },
     });
@@ -713,8 +713,8 @@ export async function exportRadiologistReport(analysisResult) {
       margin: { left: M, right: M },
       head: [['Sequence', 'Entropy', 'Energy']],
       body: histBody,
-      styles:      { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+      styles: { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 30 } },
     });
@@ -731,11 +731,11 @@ export async function exportRadiologistReport(analysisResult) {
       head: [['Metric', 'Value']],
       body: [
         ['T1ce / FLAIR Mean Ratio', ratios.t1ce_flair_mean_ratio != null ? fmtDec(ratios.t1ce_flair_mean_ratio, 2) : '\u2014'],
-        ['Enhancement Index',       ratios.t1ce_enhancement_index != null ? fmtDec(ratios.t1ce_enhancement_index, 2) : '\u2014'],
-        ['Mismatch Present',        ratios.mismatch_present != null ? (ratios.mismatch_present ? 'Present' : 'Absent') : '\u2014'],
+        ['Enhancement Index', ratios.t1ce_enhancement_index != null ? fmtDec(ratios.t1ce_enhancement_index, 2) : '\u2014'],
+        ['Mismatch Present', ratios.mismatch_present != null ? (ratios.mismatch_present ? 'Present' : 'Absent') : '\u2014'],
       ],
-      styles:      { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+      styles: { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 75 } },
     });
@@ -746,8 +746,8 @@ export async function exportRadiologistReport(analysisResult) {
   y = checkBreak(doc, y, 35);
   y = sectionHeader(doc, 'Prognostic Markers', y, C.rose700);
   const riskScore = llmOk ? safeStr(llm.prognostic_markers?.risk_score) : '\u2014';
-  const riskTier  = llmOk ? safeStr(llm.prognostic_markers?.risk_tier) : '\u2014';
-  const survEst   = llmOk ? safeStr(llm.prognostic_markers?.survival_estimate) : '\u2014';
+  const riskTier = llmOk ? safeStr(llm.prognostic_markers?.risk_tier) : '\u2014';
+  const survEst = llmOk ? safeStr(llm.prognostic_markers?.survival_estimate) : '\u2014';
   autoTable(doc, {
     startY: y,
     margin: { left: M, right: M },
