@@ -115,12 +115,10 @@ export default function AiAnalysisPatient({ viewMode, setViewMode, analysisResul
           <div className="flex flex-col md:flex-row justify-between items-start mb-8 gap-6">
             <div>
               <div className="flex items-center gap-2 mb-2">
-                <span className="bg-emerald-50 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200 uppercase tracking-wider flex items-center gap-1 w-fit">
-                  <span className="material-symbols-outlined text-sm">verified_user</span>
-                  Patient Friendly View
-                </span>
-                <span className="text-slate-500 text-xs font-mono bg-white px-2 py-0.5 rounded border border-slate-200">
-                  ID: PT-2024-8832
+                <span className="text-slate-500 text-xs font-mono">
+                  {bc?.computation_metadata?.computed_at
+                    ? new Date(bc.computation_metadata.computed_at).toLocaleString()
+                    : ''}
                 </span>
               </div>
               <h1 className="text-2xl lg:text-3xl font-bold text-slate-900 mb-1">Diagnostic Assessment</h1>

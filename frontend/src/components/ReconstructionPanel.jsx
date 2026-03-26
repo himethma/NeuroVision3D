@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { trainNesvor, getReconstructionStatus } from '../services/api';
+import Logo from '../assets/Logo.svg';
 
 /**
  * ReconstructionPanel Component
@@ -125,10 +126,10 @@ const ReconstructionPanel = ({
                 <div className="flex h-full grow flex-col">
                     <header className="flex items-center justify-between whitespace-nowrap border-b border-solid border-[#e5e7eb] dark:border-[#243647] px-4 md:px-10 py-3 bg-white dark:bg-[#111a22]">
                         <div className="flex items-center gap-4 text-gray-900 dark:text-white">
-                            <div className="h-8 w-8 text-primary">
-                                <span className="material-symbols-outlined text-[32px]">neurology</span>
+                            <div className="h-8 w-8">
+                                <img src={Logo} alt="Logo" className="h-full w-full object-contain" />
                             </div>
-                            <h2 className="text-gray-900 dark:text-white text-lg font-bold leading-tight tracking-[-0.015em]">MedSeg AI</h2>
+                            <h2 className="text-gray-900 dark:text-white text-lg font-bold leading-tight tracking-[-0.015em]">NeuroSeg Platform</h2>
                         </div>
                     </header>
 

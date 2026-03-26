@@ -1,47 +1,73 @@
 /**
- * PDF report export utility for NeuroScout AI.
+ * PDF report export utility for NeuroVision.
  * Uses jsPDF + jspdf-autotable with dynamic imports to keep the main bundle lean.
  */
 import { getGradeAndConfidence, formatTumorType } from '../components/ai-analysis/llmHelpers';
+import logoSvgRaw from '../assets/Logo.svg?raw';
+import logoTextSvgRaw from '../../../logo/LogoText.svg?raw';
+
+async function loadSvgAsImage(svgString, targetWidth, targetHeight) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const whiteSvg = svgString.replace(/#040728/g, '#FFFFFF');
+    const blob = new Blob([whiteSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Failed to load SVG'));
+    };
+    img.src = url;
+  });
+}
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const PW = 210;
 const PH = 297;
-const M  = 15;
+const M = 15;
 const CW = PW - M * 2; // 180mm content width
 
 // RGB tuples
 const C = {
-  headerDark:  [15,  23,  42],  // slate-900
-  primary:     [59, 130, 246],  // blue-500
-  primaryDark: [30,  64, 175],  // blue-800
-  white:       [255, 255, 255],
-  slate900:    [15,  23,  42],
-  slate700:    [51,  65,  85],
-  slate600:    [71,  85, 105],
-  slate500:    [100, 116, 139],
-  slate400:    [148, 163, 184],
-  slate300:    [203, 213, 225],
-  slate200:    [226, 232, 240],
-  slate100:    [241, 245, 249],
-  slate50:     [248, 250, 252],
-  blue50:      [239, 246, 255],
-  blue100:     [219, 234, 254],
-  blue200:     [191, 219, 254],
-  indigo100:   [224, 231, 255],
-  purple100:   [243, 232, 255],
-  amber50:     [255, 251, 235],
-  amber100:    [254, 243, 199],
-  amber400:    [251, 191,  36],
-  amber700:    [180,  83,   9],
-  amber800:    [146,  64,  14],
-  emerald50:   [236, 253, 245],
-  emerald500:  [ 16, 185, 129],
-  emerald600:  [  5, 150, 105],
-  rose50:      [255, 241, 242],
-  rose100:     [255, 228, 230],
-  rose600:     [225,  29,  72],
-  rose700:     [190,  18,  60],
+  headerDark: [15, 23, 42],  // slate-900
+  primary: [37, 99, 235],  // blue-600
+  primaryDark: [30, 64, 175],  // blue-800
+  white: [255, 255, 255],
+  slate900: [15, 23, 42],
+  slate800: [30, 41, 59],
+  slate700: [51, 65, 85],
+  slate600: [71, 85, 105],
+  slate500: [100, 116, 139],
+  slate400: [148, 163, 184],
+  slate300: [203, 213, 225],
+  slate200: [226, 232, 240],
+  slate100: [241, 245, 249],
+  slate50: [248, 250, 252],
+  blue50: [239, 246, 255],
+  blue100: [219, 234, 254],
+  blue200: [191, 219, 254],
+  indigo100: [224, 231, 255],
+  purple100: [243, 232, 255],
+  amber50: [255, 251, 235],
+  amber100: [254, 243, 199],
+  amber400: [251, 191, 36],
+  amber700: [180, 83, 9],
+  amber800: [146, 64, 14],
+  emerald50: [236, 253, 245],
+  emerald500: [16, 185, 129],
+  emerald600: [5, 150, 105],
+  rose50: [255, 241, 242],
+  rose100: [255, 228, 230],
+  rose600: [225, 29, 72],
+  rose700: [190, 18, 60],
 };
 
 // ── Formatters ───────────────────────────────────────────────────────────────
@@ -86,11 +112,11 @@ function rule(doc, y, color = C.slate200) {
 /** Section header with left accent bar; returns new y */
 function sectionHeader(doc, title, y, color = C.primary) {
   doc.setFillColor(...color);
-  doc.rect(M, y, 3, 6.5, 'F');
+  doc.rect(M, y, 4, 6.5, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...C.slate700);
-  doc.text(title.toUpperCase(), M + 6, y + 4.8);
+  doc.setFontSize(10);
+  doc.setTextColor(...C.slate800);
+  doc.text(title.toUpperCase(), M + 7.5, y + 4.8);
   return y + 13;
 }
 
@@ -99,7 +125,7 @@ function pageHeader(doc, subtitle) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...C.slate500);
-  doc.text('NeuroScout AI', M, M + 5);
+  doc.text('NeuroVision', M, M + 5);
   doc.setFont('helvetica', 'normal');
   doc.text(`  \u2022  ${subtitle}`, M + 22, M + 5);
   doc.setDrawColor(...C.slate200);
@@ -108,22 +134,22 @@ function pageHeader(doc, subtitle) {
 }
 
 /** Styled text box with background and border; returns y after */
-function summaryBox(doc, text, y, bg = C.blue50, border = C.blue200, fontSize = 10) {
-  const pad = 5;
+function summaryBox(doc, text, y, bg = C.slate50, border = C.slate200, fontSize = 9.5) {
+  const pad = 6;
   const inner = CW - pad * 2;
   doc.setFontSize(fontSize);
   doc.setFont('helvetica', 'normal');
   const lines = doc.splitTextToSize(text || '', inner);
   const lineH = 5;
   const boxH = lines.length * lineH + pad * 2 + 2;
-  y = checkBreak(doc, y, boxH + 4);
+  y = checkBreak(doc, y, boxH + 6);
   doc.setFillColor(...bg);
   doc.setDrawColor(...border);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(M, y, CW, boxH, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, y, CW, boxH, 3, 3, 'FD');
   doc.setTextColor(...C.slate700);
   doc.text(lines, M + pad, y + pad + 3.5);
-  return y + boxH + 6;
+  return y + boxH + 8;
 }
 
 /** Progress bar */
@@ -167,7 +193,7 @@ function bulletList(doc, items, y, dotColor = C.amber400) {
     y = checkBreak(doc, y, 9);
     const isObj = item && typeof item === 'object';
     const strong = isObj ? (item.strong || '') : '';
-    const detail  = isObj ? (item.detail || '') : String(item);
+    const detail = isObj ? (item.detail || '') : String(item);
 
     doc.setFillColor(...dotColor);
     doc.circle(M + 2.5, y - 1.2, 1.5, 'F');
@@ -207,14 +233,14 @@ function disclaimerBox(doc, y) {
   const lines = doc.splitTextToSize(MSG, CW - pad * 2);
   const lineH = 4.5;
   const boxH = lines.length * lineH + pad * 2 + 6;
-  y = checkBreak(doc, y, boxH + 4);
+  y = checkBreak(doc, y, boxH + 6);
   doc.setFillColor(...C.amber50);
   doc.setDrawColor(...C.amber400);
-  doc.setLineWidth(0.5);
-  doc.roundedRect(M, y, CW, boxH, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, y, CW, boxH, 3, 3, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(...C.amber700);
+  doc.setTextColor(...C.amber800);
   doc.text('Important Disclaimer', M + pad, y + pad + 3.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -231,7 +257,7 @@ function addFooter(doc, reportTitle) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(...C.slate400);
-  doc.text(`NeuroScout AI  \u2022  ${reportTitle}  \u2022  CONFIDENTIAL`, M, PH - 3.5);
+  doc.text(`NeuroVision  \u2022  ${reportTitle}  \u2022  CONFIDENTIAL`, M, PH - 3.5);
   doc.text(`Page ${pageNum} of ${totalPages}`, PW - M, PH - 3.5, { align: 'right' });
 }
 
@@ -249,12 +275,17 @@ export async function exportPatientReport(analysisResult) {
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
-  const bc    = analysisResult?.backend_computations;
-  const llm   = analysisResult?.llm_analysis;
+  const [logoPng, logoTextPng] = await Promise.all([
+    loadSvgAsImage(logoSvgRaw, 456, 380),
+    loadSvgAsImage(logoTextSvgRaw, 886, 123)
+  ]);
+
+  const bc = analysisResult?.backend_computations;
+  const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
   const { grade, confidence } = getGradeAndConfidence(llm);
   const morph = bc?.morphology;
-  const het   = bc?.heterogeneity;
+  const het = bc?.heterogeneity;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -266,30 +297,18 @@ export async function exportPatientReport(analysisResult) {
   // Accent stripe
   doc.setFillColor(...C.primary);
   doc.rect(0, 32, PW, 2, 'F');
-  // Logo mark
-  doc.setFillColor(...C.primaryDark);
-  doc.roundedRect(M, 8, 14, 16, 2, 2, 'F');
+  // Logos
+  doc.addImage(logoPng, 'PNG', M, 8.5, 18, 15);
+  doc.addImage(logoTextPng, 'PNG', M + 22, 11, 43, 6);
+  // Subtitle
+  doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...C.white);
-  doc.text('N', M + 7, 18.5, { align: 'center' });
-  // Title
-  doc.setFontSize(18);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.text('NeuroScout AI', M + 18, 16);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('PATIENT DIAGNOSTIC REPORT', M + 18, 24);
+  doc.text('PATIENT DIAGNOSTIC REPORT', M + 22, 24);
   // Right side
   doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
-  doc.text(new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), PW - M, 16, { align: 'right' });
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.setFontSize(9.5);
-  doc.text('ID: PT-2024-8832', PW - M, 24, { align: 'right' });
+  doc.text(new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), PW - M, 20, { align: 'right' });
 
   let y = 44;
 
@@ -316,7 +335,7 @@ export async function exportPatientReport(analysisResult) {
   y = checkBreak(doc, y, 70);
   y = sectionHeader(doc, 'Key Statistics', y);
 
-  const structureVal  = het?.label === 'heterogeneous' ? 'Mixed' : het?.label === 'homogeneous' ? 'Uniform' : '\u2014';
+  const structureVal = het?.label === 'heterogeneous' ? 'Mixed' : het?.label === 'homogeneous' ? 'Uniform' : '\u2014';
   const structureUnit = het?.label ? capitalize(het.label) : '\u2014';
 
   const stats = [
@@ -358,35 +377,35 @@ export async function exportPatientReport(analysisResult) {
     },
   ];
 
-  const gap   = 4;
+  const gap = 4;
   const cardW = (CW - gap * 2) / 3;
   const cardH = 28;
 
   stats.forEach((stat, i) => {
     const col = i % 3;
     const row = Math.floor(i / 3);
-    const cx  = M + col * (cardW + gap);
-    const cy  = y + row * (cardH + 4);
+    const cx = M + col * (cardW + gap);
+    const cy = y + row * (cardH + 4);
 
     doc.setFillColor(...stat.bg);
     doc.setDrawColor(...C.slate200);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(cx, cy, cardW, cardH, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...C.slate500);
-    doc.text(stat.label, cx + cardW / 2, cy + 6.5, { align: 'center' });
+    doc.setLineWidth(0.2);
+    doc.roundedRect(cx, cy, cardW, cardH, 3, 3, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12.5);
-    doc.setTextColor(...C.slate900);
+    doc.setFontSize(7.5);
+    doc.setTextColor(...C.slate500);
+    doc.text(stat.label.toUpperCase(), cx + cardW / 2, cy + 6.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(...C.slate800);
     const valLines = doc.splitTextToSize(stat.value, cardW - 4);
     doc.text(valLines[0], cx + cardW / 2, cy + 17, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
-    doc.setTextColor(...C.slate400);
+    doc.setTextColor(...C.slate500);
     doc.text(stat.unit, cx + cardW / 2, cy + 24, { align: 'center' });
   });
 
@@ -396,7 +415,7 @@ export async function exportPatientReport(analysisResult) {
   y = checkBreak(doc, y, 60);
   y = sectionHeader(doc, 'Location & Context', y);
 
-  const midlineVal  = llmOk && llm.anatomical_context?.midline_shift_mm != null
+  const midlineVal = llmOk && llm.anatomical_context?.midline_shift_mm != null
     ? `${llm.anatomical_context.midline_shift_mm} mm` : '\u2014';
   const proxVentVal = llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
     ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '\u2014';
@@ -406,13 +425,13 @@ export async function exportPatientReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Property', 'Value']],
     body: [
-      ['Location',               llmOk && llm.tumor_location
+      ['Location', llmOk && llm.tumor_location
         ? `${capitalize(llm.tumor_location.hemisphere)} Hemisphere, ${capitalize(llm.tumor_location.lobe)} Lobe`
         : '\u2014'],
-      ['Depth',                  llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
-      ['Brain Shift (Midline)',   midlineVal],
-      ['Proximity to Ventricles',proxVentVal],
-      ['Surface Area',           morph ? `${fmtComma(morph.surface_area_mm2)} mm\u00B2` : '\u2014'],
+      ['Depth', llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
+      ['Brain Shift (Midline)', midlineVal],
+      ['Proximity to Ventricles', proxVentVal],
+      ['Surface Area', morph ? `${fmtComma(morph.surface_area_mm2)} mm\u00B2` : '\u2014'],
     ],
     styles: {
       fontSize: 9.5,
@@ -421,7 +440,7 @@ export async function exportPatientReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.primary, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.primary, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 70 } },
   });
@@ -465,7 +484,7 @@ export async function exportPatientReport(analysisResult) {
   disclaimerBox(doc, y);
 
   applyFooters(doc, 'Patient Diagnostic Report');
-  doc.save(`NeuroScout_Patient_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`NeuroVision_Patient_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 // ── Radiologist Report ────────────────────────────────────────────────────────
@@ -473,17 +492,22 @@ export async function exportRadiologistReport(analysisResult) {
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
-  const bc    = analysisResult?.backend_computations;
-  const llm   = analysisResult?.llm_analysis;
+  const [logoPng, logoTextPng] = await Promise.all([
+    loadSvgAsImage(logoSvgRaw, 456, 380),
+    loadSvgAsImage(logoTextSvgRaw, 886, 123)
+  ]);
+
+  const bc = analysisResult?.backend_computations;
+  const llm = analysisResult?.llm_analysis;
   const llmOk = llm && !llm.error;
   const { grade, confidence } = getGradeAndConfidence(llm);
   const confLabel = confidence != null ? `${(confidence * 100).toFixed(1)}%` : '\u2014';
-  const morph         = bc?.morphology;
-  const het           = bc?.heterogeneity;
-  const ratios        = bc?.ratios;
-  const availSeqs     = bc?.available_sequences || [];
-  const seqLabels     = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
-  const computedAt    = bc?.computation_metadata?.computed_at
+  const morph = bc?.morphology;
+  const het = bc?.heterogeneity;
+  const ratios = bc?.ratios;
+  const availSeqs = bc?.available_sequences || [];
+  const seqLabels = { flair: 'FLAIR', t1ce: 'T1ce', t1: 'T1', t2: 'T2' };
+  const computedAt = bc?.computation_metadata?.computed_at
     ? new Date(bc.computation_metadata.computed_at).toLocaleString()
     : 'N/A';
 
@@ -496,24 +520,14 @@ export async function exportRadiologistReport(analysisResult) {
   doc.rect(0, 0, PW, 35, 'F');
   doc.setFillColor(...C.primary);
   doc.rect(0, 35, PW, 2, 'F');
-  // Logo
-  doc.setFillColor(...C.primaryDark);
-  doc.roundedRect(M, 9, 14, 17, 2, 2, 'F');
+  // Logos
+  doc.addImage(logoPng, 'PNG', M, 10.5, 18, 15);
+  doc.addImage(logoTextPng, 'PNG', M + 22, 12, 43, 6);
+  // Subtitle
+  doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...C.white);
-  doc.text('N', M + 7, 19.5, { align: 'center' });
-  // Title
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...C.white);
-  doc.text('NeuroScout AI', M + 18, 17);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('RADIOLOGIST REPORT  \u2022  MULTI-PARAMETRIC MRI RADIOMICS', M + 18, 24);
-  doc.setFontSize(7.5);
-  doc.text('Radiomics v2.1', M + 18, 31);
+  doc.text('RADIOLOGIST REPORT  \u2022  MULTI-PARAMETRIC MRI RADIOMICS', M + 22, 24);
   // Right side metadata
   doc.setFontSize(8);
   doc.setTextColor(...C.white);
@@ -534,18 +548,18 @@ export async function exportRadiologistReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Parameter', 'Value']],
     body: [
-      ['Tumor Type',             llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '\u2014'],
-      ['Predicted Grade',        safeStr(grade)],
-      ['Confidence Score',       confLabel],
-      ['Hemisphere',             llmOk ? capitalize(llm.tumor_location?.hemisphere) : '\u2014'],
-      ['Lobe',                   llmOk ? capitalize(llm.tumor_location?.lobe) : '\u2014'],
-      ['Depth',                  llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
-      ['Cortical Involvement',   llmOk ? capitalize(llm.anatomical_context?.cortical_involvement) : '\u2014'],
-      ['Necrotic / Cystic',      llmOk ? capitalize(llm.anatomical_context?.necrotic_cystic_appearance) : '\u2014'],
-      ['Heterogeneity',          capitalize(het?.label)],
-      ['Proximity to Ventricles',llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
+      ['Tumor Type', llmOk ? formatTumorType(llm.tumor_classification?.tumor_type) : '\u2014'],
+      ['Predicted Grade', safeStr(grade)],
+      ['Confidence Score', confLabel],
+      ['Hemisphere', llmOk ? capitalize(llm.tumor_location?.hemisphere) : '\u2014'],
+      ['Lobe', llmOk ? capitalize(llm.tumor_location?.lobe) : '\u2014'],
+      ['Depth', llmOk ? capitalize(llm.tumor_location?.depth) : '\u2014'],
+      ['Cortical Involvement', llmOk ? capitalize(llm.anatomical_context?.cortical_involvement) : '\u2014'],
+      ['Necrotic / Cystic', llmOk ? capitalize(llm.anatomical_context?.necrotic_cystic_appearance) : '\u2014'],
+      ['Heterogeneity', capitalize(het?.label)],
+      ['Proximity to Ventricles', llmOk && llm.anatomical_context?.proximity_to_ventricles_mm != null
         ? `${llm.anatomical_context.proximity_to_ventricles_mm} mm` : '\u2014'],
-      ['Midline Shift',          llmOk && llm.anatomical_context?.midline_shift_mm != null
+      ['Midline Shift', llmOk && llm.anatomical_context?.midline_shift_mm != null
         ? `${llm.anatomical_context.midline_shift_mm} mm` : '\u2014'],
     ],
     styles: {
@@ -555,7 +569,7 @@ export async function exportRadiologistReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 75 } },
   });
@@ -569,12 +583,12 @@ export async function exportRadiologistReport(analysisResult) {
     margin: { left: M, right: M },
     head: [['Property', 'Value', 'Unit']],
     body: [
-      ['Volume',       morph ? fmtComma(morph.volume_mm3) : '\u2014',          'mm\u00B3'],
-      ['Surface Area', morph ? fmtComma(morph.surface_area_mm2) : '\u2014',    'mm\u00B2'],
-      ['Max Diameter', morph ? fmtDec(morph.max_diameter_mm, 1) : '\u2014',    'mm'],
-      ['Sphericity',   morph ? fmtDec(morph.sphericity, 2) : '\u2014',         'index'],
-      ['Compactness',  morph ? fmtDec(morph.compactness, 4) : '\u2014',        'index'],
-      ['Irregularity', morph ? fmtDec(morph.irregularity, 2) : '\u2014',       'index'],
+      ['Volume', morph ? fmtComma(morph.volume_mm3) : '\u2014', 'mm\u00B3'],
+      ['Surface Area', morph ? fmtComma(morph.surface_area_mm2) : '\u2014', 'mm\u00B2'],
+      ['Max Diameter', morph ? fmtDec(morph.max_diameter_mm, 1) : '\u2014', 'mm'],
+      ['Sphericity', morph ? fmtDec(morph.sphericity, 2) : '\u2014', 'index'],
+      ['Compactness', morph ? fmtDec(morph.compactness, 4) : '\u2014', 'index'],
+      ['Irregularity', morph ? fmtDec(morph.irregularity, 2) : '\u2014', 'index'],
     ],
     styles: {
       fontSize: 9.5,
@@ -583,12 +597,12 @@ export async function exportRadiologistReport(analysisResult) {
       lineWidth: 0.3,
       textColor: C.slate700,
     },
-    headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+    headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
     alternateRowStyles: { fillColor: C.slate50 },
     columnStyles: {
       0: { fontStyle: 'bold', cellWidth: 55 },
-      1: { halign: 'right',   cellWidth: 35 },
-      2: { halign: 'left',    cellWidth: 30 },
+      1: { halign: 'right', cellWidth: 35 },
+      2: { halign: 'left', cellWidth: 30 },
     },
   });
   y = doc.lastAutoTable.finalY + 8;
@@ -663,7 +677,7 @@ export async function exportRadiologistReport(analysisResult) {
         lineWidth: 0.3,
         textColor: C.slate700,
       },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', halign: 'center', fontSize: 8.5 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', halign: 'center', fontSize: 8.5 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 26 } },
     });
@@ -694,8 +708,8 @@ export async function exportRadiologistReport(analysisResult) {
       margin: { left: M, right: M },
       head: [['Sequence', 'Entropy', 'Energy']],
       body: histBody,
-      styles:      { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+      styles: { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 30 } },
     });
@@ -712,11 +726,11 @@ export async function exportRadiologistReport(analysisResult) {
       head: [['Metric', 'Value']],
       body: [
         ['T1ce / FLAIR Mean Ratio', ratios.t1ce_flair_mean_ratio != null ? fmtDec(ratios.t1ce_flair_mean_ratio, 2) : '\u2014'],
-        ['Enhancement Index',       ratios.t1ce_enhancement_index != null ? fmtDec(ratios.t1ce_enhancement_index, 2) : '\u2014'],
-        ['Mismatch Present',        ratios.mismatch_present != null ? (ratios.mismatch_present ? 'Present' : 'Absent') : '\u2014'],
+        ['Enhancement Index', ratios.t1ce_enhancement_index != null ? fmtDec(ratios.t1ce_enhancement_index, 2) : '\u2014'],
+        ['Mismatch Present', ratios.mismatch_present != null ? (ratios.mismatch_present ? 'Present' : 'Absent') : '\u2014'],
       ],
-      styles:      { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
-      headStyles:  { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
+      styles: { fontSize: 9.5, cellPadding: 3, lineColor: C.slate200, lineWidth: 0.3, textColor: C.slate700 },
+      headStyles: { fillColor: C.headerDark, textColor: C.white, fontStyle: 'bold', fontSize: 9 },
       alternateRowStyles: { fillColor: C.slate50 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 75 } },
     });
@@ -727,8 +741,8 @@ export async function exportRadiologistReport(analysisResult) {
   y = checkBreak(doc, y, 35);
   y = sectionHeader(doc, 'Prognostic Markers', y, C.rose700);
   const riskScore = llmOk ? safeStr(llm.prognostic_markers?.risk_score) : '\u2014';
-  const riskTier  = llmOk ? safeStr(llm.prognostic_markers?.risk_tier) : '\u2014';
-  const survEst   = llmOk ? safeStr(llm.prognostic_markers?.survival_estimate) : '\u2014';
+  const riskTier = llmOk ? safeStr(llm.prognostic_markers?.risk_tier) : '\u2014';
+  const survEst = llmOk ? safeStr(llm.prognostic_markers?.survival_estimate) : '\u2014';
   autoTable(doc, {
     startY: y,
     margin: { left: M, right: M },
@@ -783,5 +797,5 @@ export async function exportRadiologistReport(analysisResult) {
   disclaimerBox(doc, y);
 
   applyFooters(doc, 'Radiologist Diagnostic Report');
-  doc.save(`NeuroScout_Radiologist_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`NeuroVision_Radiologist_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }

@@ -231,9 +231,6 @@ export default function AiAnalysisRadiologist({ viewMode, setViewMode, analysisR
           <div className="flex flex-col md:flex-row justify-between items-start mb-6 gap-6">
             <div>
               <div className="flex items-center gap-2 mb-2">
-                <span className="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded border border-indigo-200 uppercase tracking-wider">
-                  Radiomics v2.1
-                </span>
                 <span className="text-slate-500 text-xs font-mono">
                   {bc?.computation_metadata?.computed_at
                     ? new Date(bc.computation_metadata.computed_at).toLocaleString()

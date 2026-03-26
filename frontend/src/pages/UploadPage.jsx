@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import { useState, useRef } from 'react';
+import Logo from '../assets/Logo.svg';
+import LogoText from '../assets/LogoText.svg';
 
 function UploadPage() {
     const navigate = useNavigate();
@@ -9,6 +11,7 @@ function UploadPage() {
     const [dicomFolders, setDicomFolders] = useState({ flair: null, t1ce: null, t2: null, t1: null });
     const [uploadingType, setUploadingType] = useState(null);
     const [uploadError, setUploadError] = useState(null);
+    const [isProjectLoading, setIsProjectLoading] = useState(false);
 
     const projectFileInputRef = useRef(null);
 
@@ -70,11 +73,14 @@ function UploadPage() {
     const handleProjectFileSelect = async (event) => {
         const file = event.target.files?.[0];
         if (file) {
+            setIsProjectLoading(true);
             try {
                 await loadFromProject(file);
                 navigate('/dashboard');
             } catch (error) {
                 setUploadError('Failed to load project: ' + error.message);
+            } finally {
+                setIsProjectLoading(false);
             }
             event.target.value = '';
         }
@@ -89,23 +95,30 @@ function UploadPage() {
             <div className="flex min-h-screen flex-col">
                 <header className="sticky top-0 z-50 flex items-center justify-between whitespace-nowrap border-b border-solid border-slate-200 bg-background-light/80 px-6 py-3 backdrop-blur-md dark:border-[#243647] dark:bg-background-dark/80 lg:px-10">
                     <div className="flex items-center gap-4">
-                        <div className="h-8 w-8 text-primary">
-                            <svg className="h-full w-full" fill="none" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M42.4379 44C42.4379 44 36.0744 33.9038 41.1692 24C46.8624 12.9336 42.2078 4 42.2078 4L7.01134 4C7.01134 4 11.6577 12.932 5.96912 23.9969C0.876273 33.9029 7.27094 44 7.27094 44L42.4379 44Z" fill="currentColor"></path>
-                            </svg>
+                        <div className="h-8 w-8">
+                            <img src={Logo} alt="Logo" className="w-full h-full object-contain" />
                         </div>
-                        <h2 className="text-lg font-bold leading-tight tracking-[-0.015em] font-display lg:text-xl">
-                            NeuroSeg Platform
-                        </h2>
+                        <div className="h-5">
+                            <img src={LogoText} alt="NeuroSeg Platform" className="h-full w-auto object-contain" />
+                        </div>
                     </div>
                     <div className="flex gap-3">
                         <button
                             type="button"
-                            className="group hidden h-10 items-center justify-center gap-2 overflow-hidden rounded-lg bg-slate-200 px-4 text-sm font-bold leading-normal tracking-[0.015em] text-slate-900 transition-all hover:bg-slate-300 dark:bg-[#243647] dark:text-white dark:hover:bg-[#324a61] sm:flex"
-                            onClick={() => projectFileInputRef.current?.click()}
+                            className={`group hidden h-10 items-center justify-center gap-2 overflow-hidden rounded-lg px-4 text-sm font-bold leading-normal tracking-[0.015em] transition-all sm:flex ${
+                                isProjectLoading
+                                    ? 'opacity-70 cursor-not-allowed bg-slate-300 text-slate-500 dark:bg-[#243647] dark:text-slate-400'
+                                    : 'bg-slate-200 text-slate-900 hover:bg-slate-300 dark:bg-[#243647] dark:text-white dark:hover:bg-[#324a61]'
+                            }`}
+                            onClick={() => !isProjectLoading && projectFileInputRef.current?.click()}
+                            disabled={isProjectLoading}
                         >
-                            <span className="material-symbols-outlined text-[20px]">folder_open</span>
-                            <span className="truncate">Load Saved Project</span>
+                            {isProjectLoading ? (
+                                <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
+                            ) : (
+                                <span className="material-symbols-outlined text-[20px]">folder_open</span>
+                            )}
+                            <span className="truncate">{isProjectLoading ? 'Loading...' : 'Load Saved Project'}</span>
                         </button>
                         <input
                             type="file"
@@ -119,17 +132,7 @@ function UploadPage() {
 
                 <main className="flex flex-1 justify-center px-4 py-8 md:px-8 lg:py-12">
                     <div className="flex w-full max-w-[1024px] flex-1 flex-col gap-6">
-                        <div className="flex justify-center">
-                            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1">
-                                <span className="relative flex h-2 w-2">
-                                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
-                                </span>
-                                <p className="text-xs font-medium uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
-                                    System Status: AI Server Ready
-                                </p>
-                            </div>
-                        </div>
+
 
                         <div className="mb-4 flex flex-col gap-3 text-center">
                             <h1 className="text-4xl font-black leading-tight tracking-[-0.033em] text-slate-900 dark:text-white md:text-5xl font-display">
@@ -240,41 +243,7 @@ function UploadPage() {
                             />
                         </div>
 
-                        <div className="mt-8 border-t border-slate-200 pt-8 dark:border-[#243647]">
-                            <div className="mb-4 flex items-center justify-between px-2">
-                                <h3 className="text-lg font-bold text-slate-900 dark:text-white font-display">Recent Projects</h3>
-                                <button type="button" className="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80">
-                                    View All <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-                                </button>
-                            </div>
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                                <RecentProjectCard
-                                    name="Patient_042_FLAIR"
-                                    status="active"
-                                    updated="Last edited 2 hours ago"
-                                    tags={[
-                                        { label: 'Tumor Seg', tone: 'blue' },
-                                        { label: 'AI', tone: 'purple' },
-                                    ]}
-                                />
-                                <RecentProjectCard
-                                    name="Patient_039_T1c"
-                                    status="idle"
-                                    updated="Last edited yesterday"
-                                    tags={[
-                                        { label: 'Volumetry', tone: 'orange' },
-                                    ]}
-                                />
-                                <RecentProjectCard
-                                    name="Patient_035_DWI"
-                                    status="idle"
-                                    updated="Last edited 3 days ago"
-                                    tags={[
-                                        { label: 'Draft', tone: 'slate' },
-                                    ]}
-                                />
-                            </div>
-                        </div>
+
 
                         <footer className="mt-8 pb-8 text-center">
                             <div className="inline-flex items-center gap-2 text-xs text-slate-400 dark:text-slate-600">
@@ -389,38 +358,6 @@ function ModalityRow({ label, required, file, onSelect, accept, directory, icon 
     );
 }
 
-function RecentProjectCard({ name, status, updated, tags }) {
-    const statusDot = status === 'active' ? 'bg-emerald-500' : 'bg-transparent';
-    return (
-        <div className="group cursor-pointer rounded-lg border border-slate-200 bg-surface-light p-4 transition-all hover:border-primary/50 dark:border-[#243647] dark:bg-surface-dark">
-            <div className="mb-2 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-slate-400">person</span>
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">{name}</span>
-                </div>
-                <span className={`h-2 w-2 rounded-full ${statusDot}`}></span>
-            </div>
-            <p className="mb-3 text-xs text-slate-500 dark:text-[#93adc8]">{updated}</p>
-            <div className="flex gap-2">
-                {tags.map((tag) => (
-                    <span
-                        key={tag.label}
-                        className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                            tag.tone === 'blue'
-                                ? 'border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                                : tag.tone === 'purple'
-                                    ? 'border-purple-500/20 bg-purple-500/10 text-purple-600 dark:text-purple-400'
-                                    : tag.tone === 'orange'
-                                        ? 'border-orange-500/20 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                                        : 'border-slate-500/20 bg-slate-500/10 text-slate-600 dark:text-slate-400'
-                        }`}
-                    >
-                        {tag.label}
-                    </span>
-                ))}
-            </div>
-        </div>
-    );
-}
+
 
 export default UploadPage;

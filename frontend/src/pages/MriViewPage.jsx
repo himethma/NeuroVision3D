@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionContext } from '../context/SessionContext';
 import Viewer3D from '../components/Viewer3D';
+import DashboardHeader from '../components/DashboardHeader';
 
 export default function MriViewPage({ isActive, onOpenSettings }) {
   const navigate = useNavigate();
@@ -17,6 +18,41 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
     downloadProject,
   } = useSessionContext();
   const viewerRef = useRef(null);
+  const mainRef = useRef(null);
+
+  const [orthoWidth, setOrthoWidth] = useState(() => {
+    const saved = localStorage.getItem('mriViewOrthoWidth');
+    return saved ? parseFloat(saved) : 33.33;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('mriViewOrthoWidth', orthoWidth.toString());
+  }, [orthoWidth]);
+
+  const handleMouseDown = useCallback((e) => {
+    e.preventDefault();
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handleMouseMove = (moveEvent) => {
+      if (!mainRef.current) return;
+      const rect = mainRef.current.getBoundingClientRect();
+      const newWidth = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+      if (newWidth >= 15 && newWidth <= 85) {
+        setOrthoWidth(newWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  }, []);
 
   useEffect(() => {
     if (!sessionId) navigate('/');
@@ -111,45 +147,29 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
 
   return (
     <div className="bg-background-light text-slate-900 font-display h-screen flex flex-col overflow-hidden selection:bg-primary/30">
-      <header className="flex items-center justify-between whitespace-nowrap border-b border-border-light bg-surface-light px-6 py-3 shrink-0 z-20 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="size-8 text-primary flex items-center justify-center">
-            <span className="material-symbols-outlined text-3xl">neurology</span>
-          </div>
-          <div>
-            <h2 className="text-slate-900 text-lg font-bold leading-tight tracking-tight">NeuroView</h2>
-          </div>
-        </div>
-        <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200 shadow-inner">
-          <button className="px-5 py-1.5 rounded-md bg-white text-slate-900 text-sm font-semibold shadow-sm border border-slate-200 transition-all">
-            MRI View
-          </button>
-          <button
-            className="px-5 py-1.5 rounded-md text-slate-500 text-sm font-medium hover:text-slate-900 hover:bg-slate-200 transition-all"
-            onClick={() => navigate('/dashboard/analysis')}
-          >
-            AI Analysis
-          </button>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
-            onClick={onOpenSettings}
-            title="AI Model Settings"
-          >
-            <span className="material-symbols-outlined text-[18px]">psychology</span>
-          </button>
-          <button
-            className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-300 disabled:hover:text-slate-700"
-            onClick={downloadProject}
-            disabled={!canSaveProject}
-            title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
-          >
-            <span className="material-symbols-outlined text-[18px]">save</span>
-            <span>Save Project</span>
-          </button>
-        </div>
-      </header>
+      <DashboardHeader
+        activeTab="mri"
+        rightActions={
+          <>
+            <button
+              className="flex items-center justify-center size-9 rounded-lg bg-white border border-slate-300 text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-slate-50 transition-all shadow-sm"
+              onClick={onOpenSettings}
+              title="AI Model Settings"
+            >
+              <span className="material-symbols-outlined text-[18px]">psychology</span>
+            </button>
+            <button
+              className="flex items-center justify-center gap-2 rounded-lg h-9 px-4 bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 hover:border-primary/50 hover:text-primary transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-300 disabled:hover:text-slate-700"
+              onClick={downloadProject}
+              disabled={!canSaveProject}
+              title={canSaveProject ? 'Save project' : 'Complete segmentation before saving'}
+            >
+              <span className="material-symbols-outlined text-[18px]">save</span>
+              <span>Save Project</span>
+            </button>
+          </>
+        }
+      />
 
       <div className="flex flex-1 overflow-hidden relative">
         <aside className="w-72 bg-surface-light border-r border-border-light flex flex-col shrink-0 z-10 overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
@@ -167,10 +187,11 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                   <label key={mod.id} className="flex items-center justify-between group cursor-pointer p-2 rounded hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
                     <div className="flex items-center gap-3">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="modality"
                         checked={checked}
-                      onChange={() => setActiveModality(mod.id)}
-                        className="h-4 w-4 rounded border-slate-300 bg-white text-primary checked:bg-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none custom-checkbox"
+                        onChange={() => setActiveModality(mod.id)}
+                        className="h-4 w-4 rounded-full border-slate-300 bg-white text-primary checked:border-primary focus:ring-0 focus:ring-offset-0 focus:border-primary focus:outline-none cursor-pointer"
                       />
                       <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900">{mod.label}</span>
                     </div>
@@ -272,8 +293,11 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
           </div>
         </aside>
 
-        <main className="flex-1 min-h-0 grid grid-cols-12 h-full bg-slate-200 gap-[1px]">
-          <div className="col-span-4 flex flex-col h-full min-h-0 bg-white">
+        <main ref={mainRef} className="flex-1 min-h-0 flex h-full bg-slate-200">
+          <div 
+            className="flex flex-col h-full min-h-0 bg-white shrink-0"
+            style={{ width: `calc(${orthoWidth}% - 2px)` }}
+          >
             <div className="h-10 border-b border-border-light bg-surface-light flex items-center px-4 shrink-0">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Orthogonal Views</h3>
             </div>
@@ -304,9 +328,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${axial.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-primary/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-1/2 h-px bg-primary/50 pointer-events-none"></div>
-                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-12 bg-red-500/30 blur-md rounded-full mix-blend-overlay"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
@@ -346,9 +367,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${sagittal.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-[40%] w-px bg-green-400/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-[60%] h-px bg-green-400/50 pointer-events-none"></div>
-                    <div className="absolute top-[60%] left-[40%] -translate-x-1/2 -translate-y-1/2 w-12 h-10 bg-yellow-500/30 blur-md rounded-full mix-blend-overlay"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
@@ -388,8 +406,6 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
                         src={`data:image/png;base64,${coronal.mask}`}
                       />
                     )}
-                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-blue-400/50 pointer-events-none"></div>
-                    <div className="absolute left-0 right-0 top-[45%] h-px bg-blue-400/50 pointer-events-none"></div>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 z-10 flex items-center gap-2">
                     <span className="material-symbols-outlined text-slate-500 text-[14px]">layers</span>
@@ -408,7 +424,16 @@ export default function MriViewPage({ isActive, onOpenSettings }) {
             </div>
           </div>
 
-          <div className="col-span-8 relative bg-black overflow-hidden flex flex-col">
+          {/* Draggable Divider */}
+          <div 
+            className="w-1 bg-slate-300 hover:bg-primary cursor-col-resize shrink-0 transition-colors z-30 flex items-center justify-center group touch-none relative"
+            onMouseDown={handleMouseDown}
+          >
+            <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize"></div>
+            <div className="h-8 w-px bg-slate-500 group-hover:bg-white rounded-full"></div>
+          </div>
+
+          <div className="flex-1 relative bg-black overflow-hidden flex flex-col min-w-0">
             <div className="absolute inset-0 bg-gradient-to-br from-[#0c1218] via-[#111921] to-black z-0"></div>
             <div className="absolute top-4 left-4 right-4 z-20 flex justify-between items-start pointer-events-none">
               <div className="bg-white/90 backdrop-blur-md border border-slate-200 p-3 rounded-lg pointer-events-auto shadow-lg">
