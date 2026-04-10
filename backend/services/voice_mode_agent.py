@@ -15,6 +15,7 @@ Uses livekit-agents >= 1.4 (Agent + AgentSession API).
 import json
 import os
 import asyncio
+import re
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -41,6 +42,53 @@ from langchain_core.messages import HumanMessage, AIMessage
 load_dotenv()
 
 RESULTS_DIR = Path(__file__).parent.parent / "results"
+
+
+_REASONING_BLOCK_PATTERNS = [
+    re.compile(r'<unused\d+>\s*thought[\s\S]*?(?=<unused\d+>|$)', re.IGNORECASE),
+    re.compile(r'<think>[\s\S]*?</think>', re.IGNORECASE),
+    re.compile(r'<thinking>[\s\S]*?</thinking>', re.IGNORECASE),
+    re.compile(r'<analysis>[\s\S]*?</analysis>', re.IGNORECASE),
+]
+
+_REASONING_TOKEN_PATTERN = re.compile(
+    r'<unused\d+>|<\|(?:analysis|reasoning|thought|assistant|user|system)\|>',
+    re.IGNORECASE,
+)
+
+_HALLUCINATED_IMAGE_PATTERNS = [
+    re.compile(r'!\[[^\]]*\]\(data:image/[^)]+\)', re.DOTALL),
+    re.compile(r'<img[^>]*src=["\']data:image/[^"\']+["\'][^>]*/?\\s*>', re.IGNORECASE | re.DOTALL),
+    re.compile(r'data:image/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\s]{50,}'),
+]
+
+
+def sanitize_voice_assistant_output(text: str) -> str:
+    """Strip hidden reasoning and markdown-like artifacts from voice replies."""
+    if not text:
+        return ""
+
+    cleaned = text
+
+    for pattern in _REASONING_BLOCK_PATTERNS:
+        cleaned = pattern.sub("", cleaned)
+    cleaned = _REASONING_TOKEN_PATTERN.sub("", cleaned)
+
+    for pattern in _HALLUCINATED_IMAGE_PATTERNS:
+        cleaned = pattern.sub("", cleaned)
+
+    # Convert common markdown to plain spoken text.
+    cleaned = re.sub(r'^\s*#{1,6}\s*', '', cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r'^\s*[-*+]\s+', '', cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r'^\s*\d+\.\s+', '', cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r'\*\*(.*?)\*\*', r'\1', cleaned)
+    cleaned = re.sub(r'__(.*?)__', r'\1', cleaned)
+    cleaned = re.sub(r'`([^`]*)`', r'\1', cleaned)
+    cleaned = re.sub(r'\[(.*?)\]\((.*?)\)', r'\1', cleaned)
+
+    cleaned = re.sub(r'\n{2,}', '\n', cleaned)
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    return cleaned.strip()
 
 
 def resolve_llm_config(llm_settings: dict) -> tuple[str, str, str]:
@@ -166,7 +214,7 @@ async def entrypoint(ctx: JobContext):
         # which the frontend uses for real-time streaming display.
         if item.role != "assistant":
             return
-        text = item.text_content
+        text = sanitize_voice_assistant_output(item.text_content)
         if not text or not text.strip():
             return
 
