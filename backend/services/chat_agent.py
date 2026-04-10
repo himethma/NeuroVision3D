@@ -684,6 +684,18 @@ RESPONSE GUIDELINES:
 
 # ── Hallucination guard ──────────────────────────────────────────────────
 
+_REASONING_BLOCK_PATTERNS = [
+    re.compile(r'<unused\d+>\s*thought[\s\S]*?(?=<unused\d+>|$)', re.IGNORECASE),
+    re.compile(r'<think>[\s\S]*?</think>', re.IGNORECASE),
+    re.compile(r'<thinking>[\s\S]*?</thinking>', re.IGNORECASE),
+    re.compile(r'<analysis>[\s\S]*?</analysis>', re.IGNORECASE),
+]
+
+_REASONING_TOKEN_PATTERN = re.compile(
+    r'<unused\d+>|<\|(?:analysis|reasoning|thought|assistant|user|system)\|>',
+    re.IGNORECASE,
+)
+
 _HALLUCINATED_IMAGE_PATTERNS = [
     re.compile(r'!\[[^\]]*\]\(data:image/[^)]+\)', re.DOTALL),
     re.compile(r'<img[^>]*src=["\']data:image/[^"\']+["\'][^>]*/?\\s*>', re.IGNORECASE | re.DOTALL),
@@ -710,6 +722,35 @@ def sanitize_hallucinated_images(text: str) -> tuple:
         text = re.sub(r'\n{3,}', '\n\n', text).strip()
         text += _HALLUCINATION_NOTE
     return text, modified
+
+
+def sanitize_reasoning_output(text: str) -> tuple:
+    """Remove model reasoning wrappers/tokens before user-visible output."""
+    if not text:
+        return text, False
+
+    modified = False
+    for pattern in _REASONING_BLOCK_PATTERNS:
+        new_text = pattern.sub('', text)
+        if new_text != text:
+            text = new_text
+            modified = True
+
+    new_text = _REASONING_TOKEN_PATTERN.sub('', text)
+    if new_text != text:
+        text = new_text
+        modified = True
+
+    if modified:
+        text = re.sub(r'\n{3,}', '\n\n', text).strip()
+
+    return text, modified
+
+
+def sanitize_assistant_output(text: str) -> tuple:
+    text, modified_reasoning = sanitize_reasoning_output(text)
+    text, modified_images = sanitize_hallucinated_images(text)
+    return text, (modified_reasoning or modified_images)
 
 
 # ── Text-based ReAct ────────────────────────────────────────────────────
@@ -778,6 +819,7 @@ def _build_text_react_tool_instructions(active_tool_dict: Dict[str, Any], forced
         "CRITICAL RULES:\n"
         "- When the user asks to SEE, SHOW, VISUALIZE, or DEMONSTRATE a slice/view/image, use the Action format above.\n"
         "- Do NOT describe what an image would show — call a tool to generate it.\n"
+        "- Do NOT output internal reasoning, thought traces, or tags like <unused...>, <think>, or <analysis>.\n"
         "- The Action Input MUST be valid JSON.\n"
         "- Output ONLY ONE Action per response.\n"
         "- Do NOT output any text after the Action Input line."
@@ -904,7 +946,9 @@ async def _stream_text_react_response(
                 if hasattr(chunk, "content") and chunk.content:
                     token = chunk.content
                     accumulated += token
-                    yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+            accumulated, _ = sanitize_reasoning_output(accumulated)
+            if accumulated:
+                yield f"data: {json.dumps({'type': 'token', 'content': accumulated})}\n\n"
             full_content += accumulated
             break
         else:
@@ -916,6 +960,7 @@ async def _stream_text_react_response(
 
             if tool_name and tool_name in active_tool_dict:
                 pre_action = _strip_action_block(accumulated)
+                pre_action, _ = sanitize_reasoning_output(pre_action)
                 if pre_action:
                     yield f"data: {json.dumps({'type': 'token', 'content': pre_action})}\n\n"
                     full_content += pre_action
@@ -948,11 +993,13 @@ async def _stream_text_react_response(
                 ))
                 continue
             else:
-                yield f"data: {json.dumps({'type': 'token', 'content': accumulated})}\n\n"
-                full_content += accumulated
+                accumulated, _ = sanitize_reasoning_output(accumulated)
+                if accumulated:
+                    yield f"data: {json.dumps({'type': 'token', 'content': accumulated})}\n\n"
+                    full_content += accumulated
                 break
 
-    full_content, _ = sanitize_hallucinated_images(full_content)
+    full_content, _ = sanitize_assistant_output(full_content)
     append_to_history(session_id, conv_id, AIMessage(content=full_content), results_dir)
     yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected, 'conversation_id': conv_id})}\n\n"
 
@@ -1031,7 +1078,6 @@ async def stream_chat_response(
                     if chunk and hasattr(chunk, "content") and chunk.content:
                         token = chunk.content
                         full_content += token
-                        yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
 
                 elif kind == "on_tool_start":
                     tool_name = event.get("name", "")
@@ -1045,7 +1091,9 @@ async def stream_chat_response(
                     tool_results_collected.append({"name": tool_name, "result": result})
                     yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': result})}\n\n"
 
-            full_content, _ = sanitize_hallucinated_images(full_content)
+            full_content, _ = sanitize_assistant_output(full_content)
+            if full_content:
+                yield f"data: {json.dumps({'type': 'token', 'content': full_content})}\n\n"
             append_to_history(session_id, conv_id, AIMessage(content=full_content), results_dir)
             yield f"data: {json.dumps({'type': 'done', 'content': full_content, 'tool_results': tool_results_collected, 'conversation_id': conv_id})}\n\n"
 

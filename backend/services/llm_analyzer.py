@@ -5,9 +5,10 @@ Sends tumor slices + radiomics context to a vision LLM for clinical assessment.
 
 import os
 import json
+import re
 import httpx
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -60,6 +61,218 @@ OUTPUT_STRUCTURE = {
     "suggested_patient_questions": ["string", "string", "string"],
     "suggested_radiologist_questions": ["string", "string", "string"]
 }
+
+
+_REASONING_BLOCK_PATTERNS = [
+    re.compile(r"<unused\d+>\s*thought[\s\S]*?(?=<unused\d+>|$)", re.IGNORECASE),
+    re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE),
+    re.compile(r"<thinking>[\s\S]*?</thinking>", re.IGNORECASE),
+    re.compile(r"<analysis>[\s\S]*?</analysis>", re.IGNORECASE),
+]
+
+_REASONING_TOKEN_PATTERN = re.compile(
+    r"<unused\d+>|<\|(?:analysis|reasoning|thought|assistant|user|system)\|>",
+    re.IGNORECASE,
+)
+
+_JSON_CODE_FENCE_PATTERN = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+
+
+def _normalize_assistant_content(content: Any) -> str:
+    """Normalize message content into a plain text string."""
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if isinstance(item, dict):
+                text_value = item.get("text")
+                if isinstance(text_value, str):
+                    parts.append(text_value)
+                    continue
+                nested_content = item.get("content")
+                if isinstance(nested_content, str):
+                    parts.append(nested_content)
+        return "\n".join(parts).strip()
+
+    return str(content)
+
+
+def _strip_reasoning_blocks(text: str) -> str:
+    """Strip model reasoning/thinking wrappers that some providers emit."""
+    if not text:
+        return text
+
+    cleaned = text
+    for pattern in _REASONING_BLOCK_PATTERNS:
+        cleaned = pattern.sub("", cleaned)
+
+    cleaned = _REASONING_TOKEN_PATTERN.sub("", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned
+
+
+def _extract_first_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """Extract the first valid JSON object from a model response string."""
+    if not text:
+        return None
+
+    candidate = text.strip()
+
+    fence_match = _JSON_CODE_FENCE_PATTERN.search(candidate)
+    if fence_match:
+        candidate = fence_match.group(1).strip()
+
+    try:
+        parsed = json.loads(candidate)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(candidate):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(candidate[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+
+    return None
+
+
+def _build_chat_completion_payload(
+    model: str,
+    messages: List[Dict[str, Any]],
+    max_tokens: int,
+    temperature: float,
+    use_json_mode: bool,
+) -> Dict[str, Any]:
+    """Build a chat completion payload with optional JSON response mode."""
+    payload: Dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+
+    if use_json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    return payload
+
+
+def _response_format_unsupported(status_code: int, body_text: str) -> bool:
+    """Detect provider errors for unsupported response_format parameter."""
+    if status_code != 400:
+        return False
+
+    lowered = (body_text or "").lower()
+    has_param = "response_format" in lowered
+    unsupported = any(
+        token in lowered
+        for token in (
+            "unsupported",
+            "not supported",
+            "unknown",
+            "unrecognized",
+            "invalid parameter",
+            "extra fields not permitted",
+        )
+    )
+    return has_param and unsupported
+
+
+async def _post_chat_with_optional_json_mode(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: Dict[str, str],
+    payload: Dict[str, Any],
+) -> httpx.Response:
+    """Post chat completion; retry once without JSON mode if provider rejects it."""
+    response = await client.post(url, headers=headers, json=payload)
+
+    if "response_format" in payload and _response_format_unsupported(response.status_code, response.text):
+        fallback_payload = dict(payload)
+        fallback_payload.pop("response_format", None)
+        response = await client.post(url, headers=headers, json=fallback_payload)
+
+    return response
+
+
+async def _attempt_repair_to_json(
+    raw_text: str,
+    base_url: str,
+    headers: Dict[str, str],
+    model: str,
+    max_tokens: int,
+    use_json_mode: bool,
+) -> Optional[Dict[str, Any]]:
+    """Attempt a one-shot repair call to convert narrative output into strict JSON."""
+    if not raw_text:
+        return None
+
+    repair_messages: List[Dict[str, str]] = [
+        {
+            "role": "system",
+            "content": (
+                "Convert the provided clinical report into a single valid JSON object that matches the given schema. "
+                "Return ONLY JSON, with no markdown or extra text. "
+                "If a field is unknown, use 'indeterminate' for enums, 0.0 for numeric estimates, and empty arrays where appropriate."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Target JSON schema example:\n{json.dumps(OUTPUT_STRUCTURE)}\n\n"
+                f"Clinical report to convert:\n{raw_text}"
+            ),
+        },
+    ]
+
+    repair_payload = _build_chat_completion_payload(
+        model=model,
+        messages=repair_messages,
+        max_tokens=max_tokens,
+        temperature=0.0,
+        use_json_mode=use_json_mode,
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            response = await _post_chat_with_optional_json_mode(
+                client,
+                f"{base_url}/chat/completions",
+                headers,
+                repair_payload,
+            )
+    except httpx.HTTPError:
+        return None
+
+    if response.status_code != 200:
+        return None
+
+    try:
+        repair_result = response.json()
+    except Exception:
+        return None
+
+    choices = repair_result.get("choices") or []
+    if not choices:
+        return None
+
+    message = choices[0].get("message", {})
+    repaired_text = _normalize_assistant_content(message.get("content", ""))
+    repaired_text = _strip_reasoning_blocks(repaired_text)
+
+    return _extract_first_json_object(repaired_text)
 
 
 def _strip_radiomics_for_prompt(radiomics_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -132,6 +345,8 @@ CRITICAL INSTRUCTIONS:
 9. proximity_to_ventricles_mm and midline_shift_mm are numeric estimates in millimetres.
 10. Be honest about uncertainty — if something is unclear from the images, indicate "indeterminate".
 11. Return ONLY valid JSON matching the structure above — no markdown fences, no additional text.
+12. Do NOT include any thinking/reasoning blocks or tags (for example: <think>, <analysis>, <unused...>thought).
+13. The response must be a SINGLE JSON object beginning with '{' and ending with '}'.
 
 Analyze the provided brain tumor segmentation images now."""
 
@@ -164,6 +379,7 @@ async def call_vision_llm(
     model = llm_config.get('model', 'gpt-4o')
     max_tokens = llm_config.get('max_tokens', 4000)
     temperature = llm_config.get('temperature', 0.3)
+    use_json_mode = llm_config.get('json_response_format', True)
 
     # Build message content with images
     content = [{"type": "text", "text": build_analysis_prompt(radiomics_context)}]
@@ -187,17 +403,21 @@ async def call_vision_llm(
     if api_key and api_key != 'your_api_key_here':
         headers["Authorization"] = f"Bearer {api_key}"
 
+    payload = _build_chat_completion_payload(
+        model=model,
+        messages=messages,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        use_json_mode=use_json_mode,
+    )
+
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
+            response = await _post_chat_with_optional_json_mode(
+                client,
                 f"{base_url}/chat/completions",
-                headers=headers,
-                json={
-                    "model": model,
-                    "messages": messages,
-                    "max_tokens": max_tokens,
-                    "temperature": temperature
-                }
+                headers,
+                payload,
             )
     except httpx.TimeoutException:
         raise LLMError(
@@ -265,26 +485,29 @@ async def call_vision_llm(
             error_type="parse_error"
         )
 
-    assistant_message = choice["message"]["content"]
+    assistant_message = _normalize_assistant_content(choice["message"]["content"])
+    assistant_message = _strip_reasoning_blocks(assistant_message)
 
-    # Try to extract JSON from the response
-    try:
-        json_start = assistant_message.find('{')
-        json_end = assistant_message.rfind('}') + 1
+    parsed = _extract_first_json_object(assistant_message)
+    if parsed is not None:
+        return parsed
 
-        if json_start != -1 and json_end > json_start:
-            json_str = assistant_message[json_start:json_end]
-            parsed = json.loads(json_str)
-            return parsed
-        else:
-            raise ValueError("No JSON found in response")
+    repaired = await _attempt_repair_to_json(
+        raw_text=assistant_message,
+        base_url=base_url,
+        headers=headers,
+        model=model,
+        max_tokens=max_tokens,
+        use_json_mode=use_json_mode,
+    )
+    if repaired is not None:
+        return repaired
 
-    except json.JSONDecodeError as e:
-        return {
-            "error": "Failed to parse LLM response as JSON",
-            "raw_response": assistant_message,
-            "parse_error": str(e)
-        }
+    return {
+        "error": "Failed to parse LLM response as JSON",
+        "raw_response": assistant_message,
+        "parse_error": "No JSON object found in response",
+    }
 
 
 async def run_llm_analysis(
