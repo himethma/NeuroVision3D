@@ -190,6 +190,34 @@ function killPortUnix(port) {
   }
 }
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function killPidsUnix(pids, signal) {
+  pids.forEach((pid) => {
+    try {
+      process.kill(pid, signal);
+    } catch (err) {
+      if (err && err.code !== 'ESRCH') {
+        console.error(`Failed to send ${signal} to PID ${pid}: ${err.message}`);
+      }
+    }
+  });
+}
+
+function getListeningPidsUnix(port) {
+  try {
+    const output = execFileSync('lsof', ['-ti', `tcp:${port}`], { encoding: 'utf8' }).trim();
+    if (!output) return [];
+    return output.split(/\s+/).map((value) => Number(value)).filter(Boolean);
+  } catch (err) {
+    if (err.stdout && String(err.stdout).trim() === '') return [];
+    console.error(`Unable to inspect processes for port ${port}: ${err.message}`);
+    return [];
+  }
+}
+
 function killPortWin(port) {
   let output;
   try {
@@ -237,7 +265,16 @@ async function ensurePortFree(name, port) {
     console.error(`No processes were killed for ${name} port ${port}. Aborting.`);
     process.exit(1);
   }
-  const stillInUse = await isPortInUse(port);
+  await delay(750);
+  let stillInUse = await isPortInUse(port);
+  if (stillInUse && !isWin) {
+    const stubbornPids = getListeningPidsUnix(port);
+    if (stubbornPids.length) {
+      killPidsUnix(stubbornPids, 'SIGKILL');
+      await delay(500);
+      stillInUse = await isPortInUse(port);
+    }
+  }
   if (stillInUse) {
     console.error(`${name} port ${port} is still in use after attempting to kill processes. Aborting.`);
     process.exit(1);
