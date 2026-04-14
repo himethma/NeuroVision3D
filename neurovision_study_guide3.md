@@ -19,7 +19,7 @@ An MRI machine doesn't take a photograph. It measures how hydrogen atoms in your
 - **T1** (without contrast) gives strong gray-white matter differentiation — good for anatomy.
 - **T2** highlights fluid-rich regions, complementing FLAIR.
 
-NeuroVision requires FLAIR and T1ce — these two modalities carry the most diagnostic signal for tumor segmentation. T1 and T2 are accepted but optional, used to enrich analysis when available.
+NeuroVision requires FLAIR and T1ce — these two modalities carry the most diagnostic signal for tumor segmentation. T1 and T2 are accepted but optional, used to enrich analysis when available. However, the upload requirements differ by format: the NIfTI upload flow requires only FLAIR and T1ce, with T1 and T2 optional. The DICOM upload flow additionally requires T2 as a mandatory modality, because DICOM scans may need NeSVoR reconstruction of the T2 volume — a process that cannot proceed without T2 data.
 
 ### DICOM and NIfTI: Two Ways to Store a 3D Brain
 
@@ -27,7 +27,7 @@ Hospital scanners produce **DICOM** files — one file per 2D slice, stuffed wit
 
 **NIfTI** is the research world's answer. It packs an entire 3D volume into a single file, with a compact header containing the *affine matrix* — a 4×4 transformation that maps every voxel index (i, j, k) to a real-world coordinate in millimeters. This is what makes it possible to say "this tumor is 3.2 cm from midline" rather than "it's at voxel (64, 78, 42)."
 
-NeuroVision accepts both formats. When DICOM arrives, it's converted to NIfTI using `dcm2niix` — a battle-tested command-line tool — before any processing begins. The conversion pipeline also inspects the DICOM headers for missing slices, because incomplete acquisitions are surprisingly common and cause catastrophic artifacts in 3D analysis.
+NeuroVision accepts both formats. When DICOM arrives, it's converted to NIfTI using `dcm2niix` — a battle-tested command-line tool — before any processing begins. The conversion pipeline also detects missing slices through two mechanisms: first, `dcm2niix`'s combined stdout/stderr output is parsed using regex pattern matching against phrases like "missing slice," "slice gap," "irregular slice spacing," and "non-uniform slice" (eight patterns in total); second, when `dcm2niix` fails and the pydicom fallback is used, the converter checks whether the resulting slice count falls below a minimum threshold of 80 slices. Incomplete acquisitions are surprisingly common and cause catastrophic artifacts in 3D analysis.
 
 ### Voxels, Affine Matrices, and Why Coordinates Matter
 
@@ -104,9 +104,9 @@ A segmentation mask tells you *where* the tumor is. Radiomics tells you *what ki
 
 ### The Three Families of Features
 
-**Morphological features** describe geometry in the most literal sense: how big is this tumor, and what shape is it? The measurements include volume in mm³, surface area in mm², and the ratio between them — a compact, spherical tumor has a low surface-area-to-volume ratio, while an infiltrative, tentacle-like one has a high ratio. The length of the longest axis captures maximum diameter, elongation indices describe how stretched or asymmetric the shape is, and compactness and sphericity quantify how close the tumor is to a perfect sphere. All of these are computed using voxel counts scaled by the physical spacing extracted from the NIfTI affine matrix — without that grounding in millimeters, the numbers would be meaningless.
+**Morphological features** describe geometry in the most literal sense: how big is this tumor, and what shape is it? The implementation computes six specific measurements: volume in mm³, surface area in mm² (via marching cubes), maximum diameter (via convex hull vertex distances), sphericity (how close the shape is to a perfect sphere), compactness, and irregularity (defined as 1 − sphericity). A compact, spherical tumor has high sphericity and low irregularity, while an infiltrative, tentacle-like one shows the opposite pattern. All of these are computed using voxel counts scaled by the physical spacing extracted from the NIfTI affine matrix — without that grounding in millimeters, the numbers would be meaningless.
 
-**Intensity features** describe the distribution of brightness values within a tumor region. The basics — mean, median, standard deviation, min, max — tell you the central tendency and spread. But higher-order statistics are where the clinical nuance lives. *Skewness* tells you whether the distribution is lopsided (most values clustered at one end), *kurtosis* tells you whether it has heavy tails (extreme values), and *entropy* measures how unpredictable the intensity values are. A homogeneous tumor — where most voxels have similar intensities — has low entropy. A heterogeneous tumor — with a chaotic mix of necrotic, cystic, and solid tissue — has high entropy, and high entropy is often a marker of aggressive behavior. Percentile values (10th, 25th, 75th, 90th) capture the full shape of the distribution beyond what a single mean can express.
+**Intensity features** describe the distribution of brightness values within a tumor region. The implementation computes seven statistics: min, max, mean, median, standard deviation, skewness, and kurtosis. The basics — mean, median, standard deviation, min, max — tell you the central tendency and spread. But the higher-order statistics are where the clinical nuance lives. *Skewness* tells you whether the distribution is lopsided (most values clustered at one end), and *kurtosis* tells you whether it has heavy tails (extreme values). Separately, histogram-derived metrics — Shannon *entropy* and *energy* — are computed from a 64-bin intensity histogram. Entropy measures how unpredictable the intensity values are: a homogeneous tumor has low entropy, while a heterogeneous tumor — with a chaotic mix of necrotic, cystic, and solid tissue — has high entropy, often a marker of aggressive behavior. Energy captures the concentration of the distribution.
 
 **Texture features** are the most sophisticated, and understanding them requires a shift in thinking. Intensity features treat each voxel independently — they ask "what values are present?" Texture features ask a fundamentally different question: "how are those values *arranged* in space?" Two tumor regions could have identical mean intensity and identical entropy, yet look completely different under a microscope because the intensities are organized in different spatial patterns. NeuroVision implements four families of texture descriptors to capture this:
 
@@ -115,9 +115,9 @@ A segmentation mask tells you *where* the tumor is. Radiomics tells you *what ki
 - **GLSZM** (Gray Level Size Zone Matrix) characterizes the size of connected regions sharing similar intensity. Large homogeneous zones suggest well-organized tissue; small, fragmented zones suggest disorganization.
 - **NGTDM** (Neighborhood Gray Tone Difference Matrix) quantifies *local contrast* — how much each voxel deviates from its neighbors. High NGTDM values mean sharp local boundaries; low values mean gradual transitions.
 
-All of these texture computations are performed via **PyRadiomics** (backed by SimpleITK) on a **single 2D axial slice** near the tumor centroid — the extractor is configured with `force2D=True` and processes an axial slice extracted at the center-of-mass z-coordinate of the tumor mask. This is a deliberate engineering choice: computing full 3D texture matrices over the entire volume would be prohibitively slow for an interactive application, and a representative 2D slice captures the dominant textural patterns efficiently. The physical voxel spacing from the affine matrix is still passed to the extractor to ensure measurements are in real-world units, but the analysis is fundamentally 2D, not volumetric.
+All of these texture computations are performed via **PyRadiomics** (backed by SimpleITK) on a **single 2D axial slice** near the tumor centroid — the extractor is configured with `force2D=True` and `resampledPixelSpacing` set to `None` (disabling resampling), and processes an axial slice extracted at the center-of-mass z-coordinate of the tumor mask. The 2D SimpleITK images are created from raw NumPy slices without explicit spacing assignment, so PyRadiomics operates on the default pixel grid rather than physically calibrated coordinates. This is a deliberate engineering choice: computing full 3D texture matrices over the entire volume would be prohibitively slow for an interactive application, and a representative 2D slice captures the dominant textural patterns efficiently. The analysis is fundamentally 2D, not volumetric.
 
-Beyond these three families, NeuroVision computes a specific set of **derived clinical indices**: a **heterogeneity coefficient of variation** (standard deviation divided by mean intensity within the tumor), a **T1ce enhancement index** (mean T1ce intensity inside the tumor divided by mean intensity outside), a **T1ce-to-FLAIR intensity ratio**, and a **signal mismatch flag** that fires when the T1ce/FLAIR ratio falls outside the 0.5–2.0 range — a potential indicator of discordant enhancement patterns. These are narrower and more targeted than a generic "growth indicators" description might suggest.
+Beyond these three families, NeuroVision computes a specific set of **derived clinical indices**: a **heterogeneity coefficient of variation** (standard deviation divided by mean intensity within the tumor), a **T1ce enhancement index** (mean T1ce intensity inside the tumor divided by mean intensity outside), a **T1ce-to-FLAIR intensity ratio**, and a **signal mismatch flag** that fires when the T1ce/FLAIR ratio exceeds 1.5 or falls below 0.67 — a potential indicator of discordant enhancement patterns. These are narrower and more targeted than a generic "growth indicators" description might suggest.
 
 The following animation shows how radiomics transforms a segmentation mask into quantitative features:
 
@@ -191,7 +191,7 @@ Use a dark background with the agent node in blue, tool nodes in green, and arro
 
 ### Streaming and Server-Sent Events
 
-LLM responses can take several seconds to generate. Rather than making the user stare at a spinner, NeuroVision streams responses using **Server-Sent Events (SSE)**. SSE is a one-way protocol (server → client) built on standard HTTP — simpler than WebSockets for this use case because chat responses only flow in one direction. The backend emits SSE events of several types: `token` (text content), `tool_call` (name and arguments), `tool_result` (including rendered image data), `done` (final assembled response with conversation ID), and `error`. Tokens are often accumulated and emitted in chunks rather than strictly one-per-event, since the LangChain streaming interface may buffer output. The frontend's `useCopilotChat` hook consumes this stream, accumulates content progressively, and renders it as it arrives, creating a smooth "typing" effect.
+LLM responses can take several seconds to generate. Rather than making the user stare at a spinner, NeuroVision streams responses using **Server-Sent Events (SSE)**. SSE is a one-way protocol (server → client) built on standard HTTP — simpler than WebSockets for this use case because chat responses only flow in one direction. The backend emits SSE events of several types: `token` (text content), `tool_call` (name and arguments), `tool_result` (including rendered image data), `done` (final assembled response with conversation ID), and `error`. The streaming behavior varies by mode: in **native tool-calling mode**, text chunks from the LLM are accumulated internally and emitted as a single `token` event at the end (after sanitization), rather than streamed incrementally; in **text-based ReAct mode**, content is also accumulated per iteration before being emitted as a chunk. The frontend's `useCopilotChat` hook consumes this stream and renders content as it arrives. The hook also applies its own **hallucination guard** — stripping any inline base64 image data that the LLM may have fabricated in its text output.
 
 ---
 
@@ -230,6 +230,8 @@ But compression is only half the problem. Decompressing incoming Opus audio on t
 ### Personaplex: Optional Voice Synthesis
 
 If the optional **Personaplex** service is deployed — an NVIDIA voice AI system designed for high-quality medical speech — the backend proxies the WebSocket traffic to Personaplex, which handles text-to-speech synthesis and returns audio. Personaplex can be configured with a specific voice profile (`PERSONAPLEX_VOICE_PROMPT`) and a reproducibility seed, making the synthesized voice consistent across sessions. Without Personaplex, the voice call will **fail to connect** — the backend WebSocket handler proxies directly to Personaplex, so if the service is unreachable, the connection errors out rather than degrading gracefully to text-only mode. **MedASR** is available as a **separate transcription endpoint** (`/api/transcribe`), independent of the voice call system — it accepts audio file uploads and returns text, but it does not participate in the real-time WebSocket voice pipeline. This means voice features require Personaplex to be deployed, while transcription-only workflows can use MedASR independently.
+
+Beyond the WebSocket voice-call mode, the full-screen text chat interface (`FullScreenChat.jsx`) includes a **local microphone dictation** feature. When the user taps the microphone button, the browser captures audio via `getUserMedia`, accumulates PCM samples in a `ScriptProcessorNode`, and periodically sends them to the `/api/transcribe` MedASR endpoint for incremental transcription. The returned text is injected into the chat input field, allowing hands-free message composition without requiring the full Personaplex voice-call pipeline. This dictation flow is entirely separate from the WebSocket voice system — it uses standard HTTP POST requests and runs on the UI thread's audio context.
 
 <!-- VIDEO_PROMPT
 Create a Manim animation showing the complete voice chat data flow in NeuroVision.
@@ -284,14 +286,11 @@ The *transient* state — which session is currently processing, what stage it's
 The *persistent* data — everything that matters long-term — lives on the filesystem in a predictable directory structure:
 
 ```
-uploads/{session_id}/          ← Raw input: DICOM folders and NIfTI files
-results/{session_id}/          ← Everything generated during analysis
-    ├── mask.nii.gz            ← Segmentation output (the tumor map)
-    ├── radiomics.json         ← Quantitative features (the numbers)
-    ├── analysis_result.json   ← LLM clinical assessment (the interpretation)
-    ├── slices/                ← Visualization PNGs (axial, coronal, sagittal)
-    ├── chats/                 ← Conversation histories (one JSON per conversation)
-    └── plots/                 ← Diagnostic charts (base64-rendered figures)
+uploads/{session_id}/              ← Raw input: DICOM folders and NIfTI files
+results/{session_id}/              ← Everything generated during analysis
+    ├── segmentation_mask.nii.gz   ← Segmentation output (the tumor map)
+    ├── analysis_result.json       ← Radiomics features + LLM clinical assessment (merged)
+    └── chats/                     ← Conversation histories (one JSON per conversation)
 ```
 
 This convention — a UUID as the organizing key, with a mirrored directory structure for inputs and outputs — means any service in the backend can locate any artifact for any session with nothing more than the session ID. It's simple, debuggable (you can `ls` a session directory and immediately see what's been computed), and portable (zip it up and you have a shareable project).
@@ -310,7 +309,7 @@ The frontend is where all the backend computation becomes *tangible*. It's built
 
 Rendering a 3D brain volume in a web browser is genuinely non-trivial. NeuroVision uses **Three.js** — the dominant WebGL library — wrapped in **@react-three/fiber**, which lets you compose 3D scenes declaratively using React components.
 
-The `Viewer3D.jsx` component fetches volume data from the `/api/visualize/{session_id}/volume-texture` endpoint, which returns base64-encoded 3D texture data for each tumor class and the brain volume (up to 128³ voxels). These are decoded into `Uint8Array` buffers and uploaded to the GPU as **Three.js `Data3DTexture`** objects. The renderer uses a custom **Maximum Intensity Projection (MIP) shader** — a GLSL fragment shader that raymarches through the 3D textures, sampling at regular intervals along each view ray and keeping the maximum intensity encountered. This produces the characteristic "X-ray" visualization where the brightest structures (tumor regions) dominate the display. The **@react-three/drei** library provides pre-built utilities like camera controls (orbit, zoom, pan) that would be tedious to implement from scratch.
+The `Viewer3D.jsx` component fetches volume data from the `/api/visualize/{session_id}/volume-texture` endpoint, which returns base64-encoded modality textures (FLAIR, T1ce, and optionally T2/T1) plus a single label mask texture (`mask_data`) containing all tumor classes in a single channel (values 0–3), along with class coloring metadata. These are decoded into `Uint8Array` buffers and uploaded to the GPU as **Three.js `Data3DTexture`** objects — one for the selected modality volume and one for the mask. The renderer uses a custom **Maximum Intensity Projection (MIP) shader** — a GLSL fragment shader that raymarches through both textures, sampling at regular intervals along each view ray. The shader reads the mask value at each sample point and applies the corresponding tumor class color (red for necrotic, green for edema, yellow for enhancing) based on `selectedClasses` uniform flags — class filtering and coloring happen entirely in the shader, not through separate per-class texture payloads. This produces the characteristic "X-ray" visualization where tumor regions are highlighted with their diagnostic colors. The **@react-three/drei** library provides pre-built utilities like camera controls (orbit, zoom, pan) that would be tedious to implement from scratch.
 
 ### Orthogonal Slice Viewing
 
@@ -336,7 +335,7 @@ Between upload and analysis lies a critical preprocessing pipeline that transfor
 
 The conversion service (`backend/services/dicom_converter.py`) first attempts conversion using `dcm2niix`, which handles the vast majority of DICOM files correctly and produces JSON sidecars with metadata. When `dcm2niix` fails (non-standard DICOM encodings do exist in the wild), the service falls back to **pydicom** for manual parsing.
 
-Missing slices are detected through two mechanisms. First, the `dcm2niix` conversion tool itself produces warnings about irregular spacing — the converter parses `dcm2niix`'s combined stdout/stderr output using **regex pattern matching** against phrases like "missing slice," "slice gap," "irregular slice spacing," and "non-uniform slice" (eight patterns in total). Second, when `dcm2niix` fails and the **pydicom fallback** is used, the converter checks whether the resulting slice count falls below a minimum threshold of **80 slices** — volumes below this threshold are flagged as having missing data. In either case, the system flags the volume for possible NeSVoR reconstruction, but the user can choose to skip it.
+Missing slices are detected through two complementary mechanisms. First, the `dcm2niix` conversion tool itself produces warnings about irregular spacing — the converter parses `dcm2niix`'s combined stdout/stderr output using **regex pattern matching** against phrases like "missing slice," "slice gap," "irregular slice spacing," and "non-uniform slice" (eight patterns in total). Second, when `dcm2niix` fails and the **pydicom fallback** is used, the converter checks whether the resulting slice count falls below a minimum threshold of **80 slices** — volumes below this threshold are flagged as having missing data. In either case, the system flags the volume for possible NeSVoR reconstruction, but the user can choose to skip it.
 
 ### Modality Registration: A Post-Reconstruction Step
 
@@ -367,7 +366,7 @@ chat/                  ← Full conversation history with LLM interactions
 
 The design is deliberate: everything needed to reproduce or review an analysis is included in a single portable file. The original input files are preserved (so you can re-run processing with different parameters), the trained NeSVoR model checkpoint is included (so you don't need to re-train the reconstruction network), and the full conversation history is archived (so the clinical discussion is never lost). The `FORMAT_VERSION = "1.0.0"` field in `manifest.json` exists for forward compatibility — future versions of NeuroVision can check this field and handle older project files gracefully.
 
-Accessing `.nvis` projects is handled through two specific endpoints: **`/api/project/save`** (which bundles the session directory into a downloadable ZIP) and **`/api/project/load`** (which accepts an uploaded `.nvis` file and restores the session). The persistent data lives in `uploads/{session_id}/` for raw inputs and `results/{session_id}/` for generated outputs. Because the format is just ZIP with a convention, it's also trivially inspectable — any standard archive tool can open it, making it both machine-readable and human-debuggable.
+Accessing `.nvis` projects is handled through two specific endpoints: **`/api/project/save/{session_id}`** (which bundles the session directory into a downloadable ZIP) and **`/api/project/load`** (which accepts an uploaded `.nvis` file and restores the session). The persistent data lives in `uploads/{session_id}/` for raw inputs and `results/{session_id}/` for generated outputs. Because the format is just ZIP with a convention, it's also trivially inspectable — any standard archive tool can open it, making it both machine-readable and human-debuggable.
 
 ---
 
@@ -418,10 +417,9 @@ Step 3 — Registration: Both paths converge at a "SimpleITK Registration" box. 
 
 Step 4 — Segmentation: The aligned volume enters the "3D U-Net" box. Show it processing the volume and outputting a color-coded segmentation mask (4 colors for 4 classes).
 
-Step 5 — Fork into three parallel paths:
-  a) "Visualization" — volume and mask flow to a "Three.js Renderer" producing a 3D brain view and orthogonal slices (show small browser window icons)
+Step 5 — Fork into two parallel paths:
+  a) "Visualization" — volume and mask flow to a "Three.js Renderer" producing a 3D brain view (with MIP shader) and orthogonal slices (show small browser window icons)
   b) "Radiomics" — mask + modalities flow to "Feature Extractor" producing a JSON document
-  c) "MIP Generation" — show Maximum Intensity Projection frames being generated
 
 Step 6 — LLM Analysis: The radiomics JSON and selected slices flow into an "LLM Provider" box (show logos of OpenAI, Anthropic, Google). Output: "Clinical Assessment JSON."
 
@@ -445,7 +443,7 @@ Here is the mental model to carry with you:
 
 4. **Radiomics** transforms the segmentation into hundreds of quantitative features — morphological, intensity, and texture descriptors that characterize the tumor in ways the human eye cannot.
 
-5. **The LLM layer** synthesizes visual evidence (MRI slices) and quantitative evidence (radiomics) into structured clinical assessments, with radiomics preloaded into the chat agent's system prompt and **visualization tools** (`render_segmented_mri_slice`, `annotate_mri_slice`) enabling interactive exploration.
+5. **The LLM layer** synthesizes visual evidence (MRI slices) and quantitative evidence (radiomics) into structured clinical assessments, with radiomics preloaded into the chat agent's system prompt and **visualization tools** (`render_segmented_mri_slice`, `annotate_mri_slice`) enabling interactive exploration. A **safety/sanitization layer** operates on both ends: the backend strips reasoning traces (e.g., `<think>`, `<analysis>` blocks) and hallucinated inline image payloads before emitting responses, and the frontend's `useCopilotChat` hook applies a second pass to remove any remaining fabricated base64 image data from the displayed text.
 
 6. **The frontend** renders everything — 3D volumes via Three.js/WebGL, orthogonal slices, radiomics reports, streaming chat, and real-time voice — in a responsive React application.
 
