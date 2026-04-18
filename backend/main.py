@@ -828,7 +828,12 @@ async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "pat
         "voice_prompt": PERSONAPLEX_VOICE_PROMPT,
         "seed": PERSONAPLEX_SEED,
     })
-    upstream_url = f"{PERSONAPLEX_URL}/api/chat?{params}"
+
+    upstream_base = PERSONAPLEX_URL.rstrip("/")
+    if not upstream_base.endswith("/api/chat"):
+        upstream_base = f"{upstream_base}/api/chat"
+    separator = "&" if "?" in upstream_base else "?"
+    upstream_url = f"{upstream_base}{separator}{params}"
 
     try:
         async with websockets.connect(upstream_url, max_size=None) as upstream_ws:
@@ -839,9 +844,9 @@ async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "pat
                         data = await ws.receive_bytes()
                         await upstream_ws.send(data)
                 except WebSocketDisconnect:
-                    pass
-                except Exception:
-                    pass
+                    print(f"Voice proxy browser disconnected: session={session_id}")
+                except Exception as e:
+                    print(f"Voice proxy browser->upstream error: session={session_id}, error={e}")
 
             async def personaplex_to_browser():
                 """Forward frames from Personaplex back to the browser."""
@@ -851,8 +856,8 @@ async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "pat
                             await ws.send_bytes(message)
                         else:
                             await ws.send_text(message)
-                except Exception:
-                    pass
+                except Exception as e:
+                    print(f"Voice proxy upstream->browser error: session={session_id}, error={e}")
 
             done, pending = await asyncio.wait(
                 [
@@ -864,7 +869,7 @@ async def voice_chat_proxy(ws: WebSocket, session_id: str, view_mode: str = "pat
             for task in pending:
                 task.cancel()
     except Exception as e:
-        print(f"Voice proxy error: {e}")
+        print(f"Voice proxy connect error: session={session_id}, upstream={upstream_url}, error={e}")
     finally:
         try:
             await ws.close()

@@ -39,9 +39,13 @@ async def test():
         "voice_prompt": PERSONAPLEX_VOICE_PROMPT,
         "seed": PERSONAPLEX_SEED,
     })
-    uri = f"{PERSONAPLEX_URL}/api/chat?{params}"
+    upstream_base = PERSONAPLEX_URL.rstrip("/")
+    if not upstream_base.endswith("/api/chat"):
+        upstream_base = f"{upstream_base}/api/chat"
+    separator = "&" if "?" in upstream_base else "?"
+    uri = f"{upstream_base}{separator}{params}"
 
-    print(f"Connecting to {PERSONAPLEX_URL}/api/chat ...")
+    print(f"Connecting to {upstream_base} ...")
     print(f"  voice_prompt: {PERSONAPLEX_VOICE_PROMPT}")
     print(f"  seed: {PERSONAPLEX_SEED}")
     print()
