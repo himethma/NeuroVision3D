@@ -6,6 +6,7 @@ Sends tumor slices + radiomics context to a vision LLM for clinical assessment.
 import os
 import json
 import re
+import asyncio
 import httpx
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -195,14 +196,36 @@ async def _post_chat_with_optional_json_mode(
     url: str,
     headers: Dict[str, str],
     payload: Dict[str, Any],
+    retries: int = 2,
+    backoff_seconds: float = 1.0,
 ) -> httpx.Response:
-    """Post chat completion; retry once without JSON mode if provider rejects it."""
-    response = await client.post(url, headers=headers, json=payload)
+    """Post chat completion with basic retry and JSON-mode fallback compatibility."""
+    attempts = max(1, retries + 1)
+    response: Optional[httpx.Response] = None
+
+    for attempt in range(attempts):
+        try:
+            response = await client.post(url, headers=headers, json=payload)
+            break
+        except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
+            if attempt >= attempts - 1:
+                raise exc
+            await asyncio.sleep(backoff_seconds * (attempt + 1))
+
+    if response is None:
+        raise httpx.TransportError("No response received from LLM provider")
 
     if "response_format" in payload and _response_format_unsupported(response.status_code, response.text):
         fallback_payload = dict(payload)
         fallback_payload.pop("response_format", None)
-        response = await client.post(url, headers=headers, json=fallback_payload)
+        for attempt in range(attempts):
+            try:
+                response = await client.post(url, headers=headers, json=fallback_payload)
+                break
+            except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
+                if attempt >= attempts - 1:
+                    raise exc
+                await asyncio.sleep(backoff_seconds * (attempt + 1))
 
     return response
 
@@ -427,6 +450,11 @@ async def call_vision_llm(
     except httpx.ConnectError:
         raise LLMError(
             "Could not connect to LLM API. Check your network or API URL.",
+            error_type="network_error"
+        )
+    except httpx.RemoteProtocolError:
+        raise LLMError(
+            "LLM server closed the connection before responding. This usually indicates an unstable or incompatible endpoint. Verify llm.base_url and model, then retry.",
             error_type="network_error"
         )
     except httpx.HTTPError as e:

@@ -1,5 +1,5 @@
 llm:
-  base_url: "https://6tnqivi5s7komt-8000.proxy.runpod.net/v1"
+  base_url: "https://wfh6g8nyyl10vm-8000.proxy.runpod.net/v1"
   model: "google/medgemma-1.5-4b-it"
   requires_api_key: true
   max_tokens: 4000
